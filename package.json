@@ -1,0 +1,16 @@
+{
+  "name": "doodle-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && vite build && node scripts/build.mjs",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.270",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.0"
+  }
+}
