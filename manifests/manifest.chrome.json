@@ -3,11 +3,10 @@
   "name": "Doodle",
   "version": "0.1.0",
   "description": "Annotate and doodle on webpages.",
-  "permissions": ["storage", "tabs"],
+  "permissions": ["storage", "tabs", "contextMenus"],
   "host_permissions": ["<all_urls>"],
   "background": {
-    "service_worker": "background.js",
-    "type": "module"
+    "service_worker": "background.js"
   },
   "action": {
     "default_title": "Doodle",

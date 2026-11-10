@@ -33,7 +33,6 @@ function findQuote(
   const nodes = textNodes();
   let occurrenceCount = 0;
 
-  // Build a document-wide text stream while retaining node boundaries.
   let stream = "";
   const ranges: { node: Text; start: number; end: number }[] = [];
 
@@ -74,35 +73,10 @@ function findQuote(
   }
 }
 
-function getOccurrence(exact: string, range: Range): number {
-  const nodes = textNodes();
-  let occurrence = 0;
-
-  const selectedStart = range.startContainer;
-  const selectedOffset = range.startOffset;
-
-  const before = document.createRange();
-  before.selectNodeContents(document.body);
-  before.setEnd(selectedStart, selectedOffset);
-
-  const beforeText = before.toString();
-
-  for (let index = 0; ; ) {
-    index = beforeText.indexOf(exact, index);
-    if (index === -1) break;
-    occurrence++;
-    index += Math.max(1, exact.length);
-  }
-
-  // If the exact text occurs before the current selection, occurrence is enough.
-  // For a selection beginning inside the same occurrence, clamp to zero.
-  return Math.max(0, occurrence);
-}
-
 export function selectorFromRange(range: Range) {
   const exact = range.toString();
   const fullText = document.body.innerText;
-  const start = Math.max(0, fullText.indexOf(exact));
+  const start = fullText.indexOf(exact);
 
   return {
     exact,
@@ -114,6 +88,44 @@ export function selectorFromRange(range: Range) {
   };
 }
 
+function getLuminance(hex: string): number {
+  const clean = hex.replace("#", "");
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(lum1: number, lum2: number): number {
+  const lightLum = Math.max(lum1, lum2);
+  const darkLum = Math.min(lum1, lum2);
+  return (lightLum + 0.05) / (darkLum + 0.05);
+}
+
+function getContrastingHighlightColor(
+  textColor: string,
+  highlightColor: string
+): string {
+  const textLum = getLuminance(textColor);
+  const highlightLum = getLuminance(highlightColor);
+  const ratio = contrastRatio(textLum, highlightLum);
+
+  if (ratio < 3) {
+    return textLum > 0.5 ? "#ffffff" : "#000000";
+  }
+  return highlightColor;
+}
+
+function getTextColorFromRange(range: Range): string {
+  const startNode = range.startContainer.nodeType === 3 ? range.startContainer : range.startContainer.firstChild;
+  if (!startNode) return "";
+
+  const style = window.getComputedStyle(startNode as Element);
+  const color = style.color;
+  if (color && color !== "rgba(0, 0, 0, 0)") return color;
+  return "";
+}
+
 export function highlightRange(
   range: Range,
   color: string,
@@ -121,11 +133,14 @@ export function highlightRange(
 ): void {
   if (range.collapsed || !range.toString().trim()) return;
 
+  const textColor = getTextColorFromRange(range);
+  const finalColor = textColor ? getContrastingHighlightColor(textColor, color) : color;
+
   const fragment = range.cloneContents();
   const wrapper = document.createElement("span");
   wrapper.className = HIGHLIGHT_CLASS;
   wrapper.dataset.doodleId = annotationId;
-  wrapper.style.setProperty("--doodle-highlight-color", color);
+  wrapper.style.setProperty("--doodle-highlight-color", finalColor);
   wrapper.appendChild(fragment);
 
   range.deleteContents();
@@ -159,17 +174,8 @@ export function renderAnnotation(annotation: Annotation): boolean {
   return true;
 }
 
-/*
- * We store occurrence as a non-public property for now.
- * It stays inside the selector model so future versions can replace
- * the locator without changing the rest of the annotation architecture.
- */
 function getSavedOccurrence(annotation: Annotation): number {
-  return Number(
-    (annotation.selector as typeof annotation.selector & {
-      occurrence?: number;
-    }).occurrence ?? 0
-  );
+  return annotation.selector.occurrence ?? 0;
 }
 
 export function occurrenceForRange(range: Range): number {
@@ -180,12 +186,11 @@ export function occurrenceForRange(range: Range): number {
   before.selectNodeContents(document.body);
   before.setEnd(range.startContainer, range.startOffset);
 
-  const beforeText = before.toString();
   let count = 0;
   let from = 0;
 
   while (true) {
-    const index = beforeText.indexOf(exact, from);
+    const index = before.toString().indexOf(exact, from);
     if (index === -1) break;
     count++;
     from = index + Math.max(1, exact.length);

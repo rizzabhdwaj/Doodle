@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc && vite build && node scripts/build.mjs",
+    "build": "npm run build:chrome",
+    "build:chrome": "tsc --noEmit && vite build && node scripts/build.mjs chrome",
+    "build:firefox": "tsc --noEmit && vite build && node scripts/build.mjs firefox",
     "dev": "vite",
     "typecheck": "tsc --noEmit"
   },

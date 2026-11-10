@@ -1,82 +1,92 @@
 # Doodle
 
-Doodle is a Manifest V3 browser extension for persistent webpage annotations.
+Doodle is a small Manifest V3 extension that stores webpage text highlights
+locally. The main workflow is:
 
-The architecture intentionally separates:
+1. Select text on a webpage.
+2. Right-click the selection.
+3. Choose **Doodle > Highlight**.
 
-- **content rendering** — DOM manipulation
-- **annotation model** — persistent page data
-- **storage** — page-scoped state
-- **background** — extension lifecycle
-- **popup** — extension/page controls
+The menu is only shown for a text selection. The content script also supports
+double-clicking a word and the popup toggle.
 
-## MVP
+## Project Map
 
-Current implementation supports:
+- `src/background/index.ts`: runs in the extension background and creates the
+  right-click menu. It sends a highlight command to the active tab.
+- `src/content/index.ts`: runs inside webpages. It reads the selection, creates
+  annotations, saves them, and renders saved annotations.
+- `src/content/highlighter.ts`: finds saved text again and wraps it in a
+  highlight element. This file contains DOM-specific code only.
+- `src/shared/types.ts`: the TypeScript shape of annotations and page state.
+- `src/shared/storage.ts`: converts a URL into a storage key and reads/writes
+  page state with `chrome.storage.local`.
+- `src/popup/main.ts`: controls the extension popup and sends commands to the
+  content script in the active tab.
+- `src/popup/index.html`: the popup markup and small inline stylesheet.
+- `manifests/manifest.chrome.json`: Chrome MV3 manifest using a service worker.
+- `manifests/manifest.firefox.json`: Firefox manifest using background scripts.
+- `scripts/build.mjs`: copies the selected manifest and prepares `popup.html`.
+- `vite.config.ts`: bundles the popup, background, and content entry points.
 
-- text highlighting
-- persistent highlights per URL
-- turning Doodle on/off for the current page
-- local-only storage via `chrome.storage.local`
-- TypeScript
-- Manifest V3
-- a structure that can grow into underline, freehand drawing, notes, colors, erasing, etc.
+## Build
 
-## Run
+Install dependencies and build for Chrome:
 
 ```bash
 npm install
 npm run build
 ```
 
-Then open Chrome/Chromium:
+Build for Firefox instead:
 
-1. Go to `chrome://extensions`
-2. Enable **Developer mode**
-3. Click **Load unpacked**
-4. Select the `dist` directory
-
-## Usage
-
-- Double-click a word to create a highlight.
-- Select text and use the extension UI in future versions to create other annotation types.
-- Open the Doodle popup and toggle it off/on.
-
-## Important MVP limitation
-
-The current persistence locator uses:
-
-- exact selected text
-- text occurrence
-- prefix/suffix context
-
-This is deliberately simple. Dynamic websites can change their DOM/text after an annotation is created, so a production version should move to a more robust annotation anchoring system, preferably a TextQuote/TextPosition hybrid with mutation-aware re-anchoring.
-
-## Suggested next architecture
-
-Add annotation types without changing storage:
-
-```ts
-type AnnotationKind =
-  | "highlight"
-  | "underline"
-  | "freehand"
-  | "note";
+```bash
+npm run build:firefox
 ```
 
-Then use a renderer registry:
+Both commands write the extension to `dist/`. If npm itself is broken but
+`node_modules` already exists, the equivalent direct commands are:
 
-```ts
-const renderers = {
-  highlight: highlightRenderer,
-  underline: underlineRenderer,
-  freehand: freehandRenderer,
-  note: noteRenderer
-};
+```bash
+node node_modules/.bin/tsc --noEmit
+node node_modules/.bin/vite build
+node scripts/build.mjs chrome
 ```
 
-The important design rule is:
+Use `firefox` instead of `chrome` in the last command for a Firefox build.
 
-**stored annotations are the source of truth; the webpage DOM is only a rendering of that state.**
+## Load In A Browser
 
-That makes undo/redo, disabling Doodle, changing styles, syncing, and adding new tools much easier later.
+Chrome/Chromium:
+
+1. Open `chrome://extensions`.
+2. Enable **Developer mode**.
+3. Click **Load unpacked**.
+4. Select this project's `dist` directory.
+
+Firefox:
+
+1. Run `npm run build:firefox`.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on**.
+4. Select `dist/manifest.json`.
+
+After changing extension code, rebuild and use the browser's **Reload** button.
+
+## How The Right-Click Feature Works
+
+`src/background/index.ts` creates a parent menu named `Doodle` and a child
+menu named `Highlight`. Both use the `selection` context, so they do not appear
+when no text is selected. When `Highlight` is clicked, the background script
+sends `DOODLE_HIGHLIGHT_SELECTION` to the page's content script.
+
+`src/content/index.ts` receives that message and calls `createHighlight()`. That
+function exits for an empty selection, builds an annotation for valid selected
+text, saves it, and rerenders the page from saved state.
+
+## Persistence Limitation
+
+Highlights are located using the selected text and its occurrence in the page.
+Dynamic websites can change their text or DOM structure, so an annotation may
+not be found after a major page update. A production version should use a more
+robust TextQuote/TextPosition locator with mutation-aware re-anchoring.

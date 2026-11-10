@@ -4,6 +4,7 @@ const toggle = document.querySelector<HTMLButtonElement>("#toggle")!;
 const status = document.querySelector<HTMLDivElement>("#status")!;
 
 async function activeTab() {
+  // The popup can only control the currently focused browser tab.
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   return tabs[0];
 }
