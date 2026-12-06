@@ -16,6 +16,31 @@ export interface Annotation {
   createdAt: number;
 }
 
+export interface PenPoint { x: number; y: number }
+
+export interface PenStyle {
+  strokeWidth: number;
+  opacity: number;
+  roughness: number;
+  bowing: number;
+  disableMultiStroke: boolean;
+  smoothing: boolean;
+}
+
+export interface PenStroke extends PenStyle {
+  id: string;
+  doodleId: string;
+  points: PenPoint[];
+  color: string;
+  seed: number;
+  createdAt: number;
+}
+
+export interface PenEdit {
+  kind: "draw" | "erase";
+  entries: { index: number; stroke: PenStroke }[];
+}
+
 export interface Doodle {
   id: string;
   name: string;
@@ -23,6 +48,8 @@ export interface Doodle {
   createdAt: number;
   modifiedAt: number;
   annotations: Annotation[];
+  strokes?: PenStroke[];
+  penHistory?: { undo: PenEdit[]; redo: PenEdit[] };
 }
 
 export interface PageState {
@@ -36,6 +63,9 @@ export type WorkspaceAction =
   | { kind: "switch" | "clear"; id: string }
   | { kind: "rename"; id: string; name: string }
   | { kind: "delete"; id: string; confirmed: boolean }
-  | { kind: "highlight"; selector: TextQuoteSelector };
+  | { kind: "highlight"; selector: TextQuoteSelector }
+  | { kind: "pen-draw"; id: string | null; stroke: Omit<PenStroke, "doodleId" | "createdAt"> }
+  | { kind: "pen-erase"; id: string; strokeIds: string[] }
+  | { kind: "pen-undo" | "pen-redo"; id: string };
 
 export type WorkspaceResponse = { state: PageState } | { error: string };

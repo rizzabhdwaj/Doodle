@@ -13,6 +13,14 @@
     "hachureAngle": -41,
     "disableMultiStroke": true
   },
+  "pen": {
+    "strokeWidth": 2.5,
+    "opacity": 0.9,
+    "roughness": 0.5,
+    "bowing": 0.3,
+    "disableMultiStroke": true,
+    "smoothing": true
+  },
   "colors": [
     { "label": "Butter", "value": "#F4D35E" },
     { "label": "Peach", "value": "#F4A261" },

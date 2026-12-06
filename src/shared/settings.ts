@@ -27,6 +27,7 @@ export interface HighlightAppearance {
 
 interface HighlightConfig extends HighlightAppearance {
   colors: HighlightColor[];
+  pen: PenStyle;
 }
 
 function numberInRange(value: unknown, min: number, max: number, fallback: number): number {
@@ -45,8 +46,17 @@ async function fetchHighlightConfig(): Promise<HighlightConfig> {
     throw new Error("Invalid highlight palette.");
   }
   const rough = config.rough;
+  const pen = config.pen;
   return {
     colors,
+    pen: {
+      strokeWidth: numberInRange(pen?.strokeWidth, 0.5, 20, 2.5),
+      opacity: numberInRange(pen?.opacity, 0, 1, 0.9),
+      roughness: numberInRange(pen?.roughness, 0, 5, 0.5),
+      bowing: numberInRange(pen?.bowing, 0, 5, 0.3),
+      disableMultiStroke: pen?.disableMultiStroke !== false,
+      smoothing: pen?.smoothing !== false
+    },
     opacity: numberInRange(config.opacity, 0, 1, 1),
     rough: rough?.enabled === true ? {
       roughness: numberInRange(rough.roughness, 0, 5, 1.5),
@@ -75,6 +85,11 @@ export async function getHighlightColors(): Promise<HighlightColor[]> {
   return (await getHighlightConfig()).colors;
 }
 
+export async function getPenSettings(): Promise<{ colors: HighlightColor[]; pen: PenStyle }> {
+  const { colors, pen } = await getHighlightConfig();
+  return { colors: colors.slice(0, 7), pen };
+}
+
 export async function getHighlightAppearance(): Promise<HighlightAppearance> {
   return getHighlightConfig().then(({ opacity, rough }) => ({ opacity, rough }), () => ({ opacity: 1 }));
 }
@@ -96,3 +111,4 @@ export async function getHighlightColor(): Promise<string> {
   return colors.find(({ value }) => value.toLowerCase() === selected.toLowerCase())?.value
     ?? colors[0].value;
 }
+import type { PenStyle } from "./types";

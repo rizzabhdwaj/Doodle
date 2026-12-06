@@ -81,7 +81,7 @@ function renderWorkspaces(state: PageState, switched: boolean): void {
   clearButton.disabled = !active?.annotations.length;
   hint.hidden = state.doodles.length > 0;
   hint.textContent = "Highlight something or press + to start a Doodle.";
-  const signature = JSON.stringify([state.activeId, state.doodles.map(({ id, name, annotations }) => [id, name, annotations.length])]);
+  const signature = JSON.stringify([state.activeId, state.doodles.map(({ id, name, annotations, strokes }) => [id, name, annotations.length, strokes?.length ?? 0])]);
   if (listSignature === signature) return;
   listSignature = signature;
 
@@ -89,7 +89,7 @@ function renderWorkspaces(state: PageState, switched: boolean): void {
   const focusKey = focused?.dataset.focusKey;
   list.replaceChildren(...state.doodles.map((doodle) => {
     const isActive = doodle.id === state.activeId;
-    const count = doodle.annotations.length;
+    const count = doodle.annotations.length + (doodle.strokes?.length ?? 0);
     const row = document.createElement("li");
     row.className = isActive ? "doodle-row active" : "doodle-row";
     if (isActive && switched) row.classList.add("just-activated");

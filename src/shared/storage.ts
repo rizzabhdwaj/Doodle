@@ -1,4 +1,4 @@
-import type { Annotation, Doodle, PageState, WorkspaceAction, WorkspaceResponse } from "./types";
+import type { Annotation, Doodle, PageState, PenEdit, WorkspaceAction, WorkspaceResponse } from "./types";
 
 export function pageKey(url: string): string {
   const parsed = new URL(url);
@@ -23,6 +23,8 @@ interface PageStorage {
   read(page: string): Promise<unknown>;
   write(page: string, state: PageState): Promise<void>;
 }
+
+const PEN_HISTORY_LIMIT = 20;
 
 function nextName(doodles: Doodle[]): string {
   const names = new Set(doodles.map((doodle) => doodle.name));
@@ -83,6 +85,56 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
         dirty = true;
         break;
       }
+      case "pen-draw":
+      case "pen-erase":
+      case "pen-undo":
+      case "pen-redo": {
+        if (state.activeId !== action.id) throw new Error("The active Doodle changed. Try again.");
+        const target = state.doodles.find(({ id }) => id === action.id) ??
+          (action.kind === "pen-draw" && action.id === null ? addDoodle() : undefined);
+        if (!target) throw new Error("That Doodle no longer exists.");
+        const strokes = target.strokes ?? [];
+        const history = target.penHistory ?? { undo: [], redo: [] };
+        let edit: PenEdit;
+        let insert: boolean;
+
+        if (action.kind === "pen-draw" || action.kind === "pen-erase") {
+          if (action.kind === "pen-draw") {
+            if (!action.stroke.points.length || action.stroke.points.length > 4096) throw new Error("Invalid pen stroke.");
+            if (strokes.some(({ id }) => id === action.stroke.id)) break;
+            edit = { kind: "draw", entries: [{ index: strokes.length, stroke: {
+              ...action.stroke, doodleId: target.id, createdAt: now
+            } }] };
+          } else {
+            const ids = new Set(action.strokeIds);
+            edit = { kind: "erase", entries: strokes.flatMap((stroke, index) => ids.has(stroke.id) ? [{ index, stroke }] : []) };
+            if (!edit.entries.length) break;
+          }
+          history.undo.push(edit);
+          if (history.undo.length > PEN_HISTORY_LIMIT) history.undo.shift();
+          history.redo = [];
+          insert = edit.kind === "draw";
+        } else {
+          const undo = action.kind === "pen-undo";
+          const previous = (undo ? history.undo : history.redo).pop();
+          if (!previous) break;
+          edit = previous;
+          (undo ? history.redo : history.undo).push(edit);
+          insert = undo ? edit.kind === "erase" : edit.kind === "draw";
+        }
+
+        if (insert) {
+          for (const { index, stroke } of edit.entries) strokes.splice(index, 0, stroke);
+          target.strokes = strokes;
+        } else {
+          const ids = new Set(edit.entries.map(({ stroke }) => stroke.id));
+          target.strokes = strokes.filter(({ id }) => !ids.has(id));
+        }
+        target.penHistory = history;
+        target.modifiedAt = now;
+        dirty = true;
+        break;
+      }
       case "switch": {
         if (!state.doodles.some(({ id }) => id === action.id)) throw new Error("That Doodle no longer exists.");
         if (state.activeId !== action.id) {
@@ -103,7 +155,7 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
           doodle.name = name;
           doodle.modifiedAt = now;
         } else if (action.kind === "delete") {
-          if (doodle.annotations.length && !action.confirmed) {
+          if ((doodle.annotations.length || doodle.strokes?.length) && !action.confirmed) {
             throw new Error("This Doodle now contains annotations. Confirm before deleting it.");
           }
           state.doodles.splice(index, 1);

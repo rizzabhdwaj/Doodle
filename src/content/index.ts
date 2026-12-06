@@ -1,14 +1,19 @@
 import { DOODLE_VIEW_KEY, getDoodleView, getHighlightAppearance } from "../shared/settings";
 import { pageKey, workspaceRequest } from "../shared/storage";
 import { renderHighlights, selectorFromRange } from "./highlighter";
+import { createPen } from "./pen";
 
 let renderVersion = 0;
+const pen = createPen(render);
 
 async function render(): Promise<void> {
   const version = ++renderVersion;
   const url = location.href;
   const [state, view] = await Promise.all([workspaceRequest(url, { kind: "read" }), getDoodleView()]);
-  const annotations = view ? state.doodles.find(({ id }) => id === state.activeId)?.annotations ?? [] : [];
+  if (version !== renderVersion || pageKey(url) !== pageKey(location.href)) return;
+  const doodle = state.doodles.find(({ id }) => id === state.activeId);
+  pen.update(url, doodle, view);
+  const annotations = view ? doodle?.annotations ?? [] : [];
   const appearance = annotations.length ? await getHighlightAppearance() : { opacity: 0 };
   if (version === renderVersion && pageKey(url) === pageKey(location.href)) renderHighlights(annotations, appearance);
 }
@@ -18,6 +23,7 @@ function refresh(): void {
 }
 
 async function createHighlight(): Promise<void> {
+  if (pen.isActive()) return;
   // A right-click does not create a new selection. It leaves the user's
   // existing selection in the page, so this is the source of truth.
   const selection = window.getSelection();
@@ -31,9 +37,11 @@ async function createHighlight(): Promise<void> {
 
 chrome.runtime.onMessage.addListener(
   (message: { type: string }, _sender, sendResponse) => {
-    if (message?.type !== "DOODLE_HIGHLIGHT_SELECTION") return;
-    void createHighlight().then(() => sendResponse({ ok: true }), (error) => {
-      console.error("Doodle could not save the highlight", error);
+    const action = message?.type === "DOODLE_TOGGLE_PEN" ? pen.toggle :
+      message?.type === "DOODLE_HIGHLIGHT_SELECTION" ? createHighlight : undefined;
+    if (!action) return;
+    void action().then(() => sendResponse({ ok: true }), (error) => {
+      console.error("Doodle could not complete the action", error);
       sendResponse({ ok: false });
     });
     return true;

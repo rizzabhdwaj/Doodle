@@ -78,7 +78,7 @@ export function drawRoughHighlights(highlights: RoughHighlight[], opacity: numbe
   host.setAttribute("aria-hidden", "true");
   Object.assign(host.style, {
     all: "initial", position: "fixed", inset: "0", display: "block", overflow: "hidden",
-    pointerEvents: "none", zIndex: "2147483647", opacity: String(opacity)
+    pointerEvents: "none", zIndex: "2147483646", opacity: String(opacity)
   });
 
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

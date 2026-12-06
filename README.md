@@ -27,6 +27,24 @@ on all pages without deleting them. Both settings are remembered.
   the order the background receives them. Existing highlights upgrade into an
   **Untitled** Doodle automatically.
 
+## Freehand pen
+
+Right-click the page and choose **Doodle → Pen**. Use the floating toolbar to pick
+a color and thickness or switch to the stroke eraser. An eraser drag is one
+undoable action, even if it touches several strokes. Press **Esc**, click **×**,
+or choose **Pen** again to exit. Mouse and stylus draw; touch gestures and the
+scroll wheel still scroll the page.
+
+A completed stroke creates an **Untitled** Doodle if needed. Strokes and up to 20
+undoable pen actions are saved locally per Doodle. **Doodle View** hides drawings
+when you're not editing them. The `pen` section of `config/highlight-colors.json`
+sets defaults for new strokes independently of the highlight appearance.
+
+Drawings are anchored to document coordinates. They follow top-level scrolling
+and keep their original size in page pixels, but won’t follow elements that move
+after a responsive layout change, a page edit, or scrolling inside a nested pane.
+The pen is available on pages where Doodle can inject its content script.
+
 ## Customize the highlight colors
 
 Edit the `colors` list in [`config/highlight-colors.json`](config/highlight-colors.json)
@@ -51,6 +69,7 @@ Rebuild the extension, reload it in the browser, and refresh any open test pages
   and renders the active workspace in response to storage changes.
 - `src/content/highlighter.ts`: finds saved text and selects the plain or rough renderer.
 - `src/content/rough-highlights.ts`: draws Rough.js SVG strokes over the saved text.
+- `src/content/pen.ts`: handles the pen overlay, toolbar, and pointer gestures.
 - `src/shared/types.ts`: the TypeScript shape of annotations and page state.
 - `src/shared/storage.ts`: URL normalization, workspace requests, and serialized
   per-page operations, including migration from the original annotation lists.
@@ -117,9 +136,9 @@ synchronization, then refresh a tab and confirm that the active Doodle is restor
 
 ## How The Right-Click Feature Works
 
-`src/background/index.ts` creates a parent menu named `Doodle` and a child
-menu named `Highlight`. Both use the `selection` context, so they do not appear
-when no text is selected. When `Highlight` is clicked, the background script
+`src/background/index.ts` creates a parent menu named `Doodle`. Its `Pen` entry
+is available without a selection, while `Highlight` requires selected text.
+When `Highlight` is clicked, the background script
 sends `DOODLE_HIGHLIGHT_SELECTION` to the page's content script.
 
 `src/content/index.ts` receives that message and calls `createHighlight()`. That

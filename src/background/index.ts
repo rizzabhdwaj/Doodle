@@ -4,6 +4,7 @@ import type { WorkspaceAction, WorkspaceResponse } from "../shared/types";
 
 const MENU_ID = "doodle";
 const HIGHLIGHT_MENU_ID = "doodle-highlight";
+const PEN_MENU_ID = "doodle-pen";
 
 function createContextMenus(): void {
   // Remove old entries first. This makes reloading the unpacked extension safe
@@ -12,7 +13,8 @@ function createContextMenus(): void {
     chrome.contextMenus.create({
       id: MENU_ID,
       title: "Doodle",
-      contexts: ["selection"]
+      contexts: ["all"],
+      documentUrlPatterns: ["http://*/*", "https://*/*", "file:///*"]
     });
 
     chrome.contextMenus.create({
@@ -20,6 +22,13 @@ function createContextMenus(): void {
       parentId: MENU_ID,
       title: "Highlight",
       contexts: ["selection"]
+    });
+
+    chrome.contextMenus.create({
+      id: PEN_MENU_ID,
+      parentId: MENU_ID,
+      title: "Pen",
+      contexts: ["all"]
     });
   });
 }
@@ -31,10 +40,13 @@ chrome.runtime.onStartup.addListener(createContextMenus);
 createContextMenus();
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== HIGHLIGHT_MENU_ID || tab?.id === undefined) return;
+  if (tab?.id === undefined) return;
+  const type = info.menuItemId === HIGHLIGHT_MENU_ID ? "DOODLE_HIGHLIGHT_SELECTION" :
+    info.menuItemId === PEN_MENU_ID ? "DOODLE_TOGGLE_PEN" : undefined;
+  if (!type) return;
 
   // The content script owns the current selection and the highlight logic.
-  void chrome.tabs.sendMessage(tab.id, { type: "DOODLE_HIGHLIGHT_SELECTION" }).catch(() => {
+  void chrome.tabs.sendMessage(tab.id, { type }, { frameId: 0 }).catch(() => {
     // Browser-internal pages or tabs loaded before the extension may not have a listener.
   });
 });
