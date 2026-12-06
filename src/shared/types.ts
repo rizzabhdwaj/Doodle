@@ -16,6 +16,5 @@ export interface Annotation {
 }
 
 export interface PageState {
-  enabled: boolean;
   annotations: Annotation[];
 }

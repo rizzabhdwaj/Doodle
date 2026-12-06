@@ -1,43 +1,59 @@
-import type { PageState } from "../shared/types";
+import { DOODLE_VIEW_KEY, HIGHLIGHT_COLOR_KEY, HIGHLIGHT_COLORS, getDoodleSettings } from "../shared/settings";
+import { pageKey } from "../shared/storage";
 
-const toggle = document.querySelector<HTMLButtonElement>("#toggle")!;
+const controls = document.querySelector("fieldset")!;
+const color = document.querySelector<HTMLSelectElement>("#highlight-color")!;
+const view = document.querySelector<HTMLInputElement>("#doodle-view")!;
+const clearButton = document.querySelector<HTMLButtonElement>("#clear-highlights")!;
 const status = document.querySelector<HTMLDivElement>("#status")!;
 
-async function activeTab() {
-  // The popup can only control the currently focused browser tab.
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tabs[0];
+for (const { label, value } of HIGHLIGHT_COLORS) {
+  color.add(new Option(label, value));
 }
 
-async function send<T>(type: string): Promise<T> {
-  const tab = await activeTab();
-  if (!tab.id) throw new Error("No active tab");
-
-  return chrome.tabs.sendMessage(tab.id, { type });
+function showStatus(message: string): void {
+  status.textContent = message;
+  status.hidden = !message;
 }
 
-function update(state: PageState): void {
-  toggle.textContent = state.enabled ? "Doodle: ON" : "Doodle: OFF";
-  status.textContent = `${state.annotations.length} highlight${
-    state.annotations.length === 1 ? "" : "s"
-  } on this page`;
+async function loadSettings(): Promise<void> {
+  const settings = await getDoodleSettings();
+  color.value = settings.color;
+  view.checked = settings.view;
 }
 
-async function init() {
+async function save(key: string, value: string | boolean): Promise<void> {
   try {
-    const state = await send<PageState>("DOODLE_GET_STATE");
-    update(state);
+    await chrome.storage.local.set({ [key]: value });
+    showStatus("");
   } catch {
-    toggle.textContent = "Unavailable";
-    status.textContent = "This page does not allow extensions.";
+    showStatus("Could not save settings.");
+    await loadSettings().catch(() => { controls.disabled = true; });
   }
 }
 
-toggle.addEventListener("click", async () => {
-  const state = await send<{ enabled: boolean }>("DOODLE_TOGGLE");
+async function clearHighlights(): Promise<void> {
+  clearButton.disabled = true;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.url || !/^(https?|file):/.test(tab.url)) {
+      showStatus("Highlights aren’t available on this page.");
+      return;
+    }
 
-  const current = await send<PageState>("DOODLE_GET_STATE");
-  update({ ...current, enabled: state.enabled });
-});
+    await chrome.storage.local.remove(pageKey(tab.url));
+    showStatus("Cleared highlights on this page.");
+  } catch {
+    showStatus("Could not clear highlights.");
+  } finally {
+    clearButton.disabled = false;
+  }
+}
 
-void init();
+color.addEventListener("change", () => void save(HIGHLIGHT_COLOR_KEY, color.value));
+view.addEventListener("change", () => void save(DOODLE_VIEW_KEY, view.checked));
+clearButton.addEventListener("click", () => void clearHighlights());
+
+void loadSettings().then(() => {
+  controls.disabled = false;
+}).catch(() => showStatus("Could not load settings."));

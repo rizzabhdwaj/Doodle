@@ -7,8 +7,12 @@ locally. The main workflow is:
 2. Right-click the selection.
 3. Choose **Doodle > Highlight**.
 
-The menu is only shown for a text selection. The content script also supports
-double-clicking a word and the popup toggle.
+The menu is only shown for a text selection. You can also double-click a word
+to highlight it. Click the Doodle toolbar icon to choose the color for new
+highlights or toggle **Doodle View**. Turning the view off hides saved highlights
+on all pages without deleting them. Both settings are remembered.
+Use **Clear highlights on this page** in the popup to remove all saved highlights
+for the current page.
 
 ## Project Map
 
@@ -21,13 +25,14 @@ double-clicking a word and the popup toggle.
 - `src/shared/types.ts`: the TypeScript shape of annotations and page state.
 - `src/shared/storage.ts`: converts a URL into a storage key and reads/writes
   page state with `chrome.storage.local`.
-- `src/popup/main.ts`: controls the extension popup and sends commands to the
-  content script in the active tab.
+- `src/shared/settings.ts`: defines the shared highlight color and Doodle View settings.
+- `src/popup/main.ts`: reads and saves the popup settings.
 - `src/popup/index.html`: the popup markup and small inline stylesheet.
 - `manifests/manifest.chrome.json`: Chrome MV3 manifest using a service worker.
 - `manifests/manifest.firefox.json`: Firefox manifest using background scripts.
-- `scripts/build.mjs`: copies the selected manifest and prepares `popup.html`.
-- `vite.config.ts`: bundles the popup, background, and content entry points.
+- `scripts/build.mjs`: bundles the content script, copies the selected manifest,
+  and prepares `popup.html`.
+- `vite.config.ts`: bundles the popup and background entry points.
 
 ## Build
 

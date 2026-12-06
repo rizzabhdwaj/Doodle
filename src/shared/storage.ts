@@ -10,7 +10,6 @@ export async function getPageState(url = location.href): Promise<PageState> {
   const key = pageKey(url);
   const result = await chrome.storage.local.get(key);
   return (result[key] as PageState | undefined) ?? {
-    enabled: true,
     annotations: []
   };
 }

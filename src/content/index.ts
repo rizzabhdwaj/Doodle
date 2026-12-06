@@ -1,14 +1,12 @@
-import type { Annotation, PageState } from "../shared/types";
-import { getPageState, setPageState } from "../shared/storage";
+import type { Annotation } from "../shared/types";
+import { DOODLE_VIEW_KEY, getDoodleSettings } from "../shared/settings";
+import { getPageState, pageKey, setPageState } from "../shared/storage";
 import {
   occurrenceForRange,
   removeAllHighlights,
   renderAnnotation,
-  selectorFromRange,
-  highlightRange
+  selectorFromRange
 } from "./highlighter";
-
-const DEFAULT_COLOR = "#767676";
 
 function css(): void {
   if (document.getElementById("doodle-style")) return;
@@ -27,10 +25,11 @@ function css(): void {
   document.documentElement.appendChild(style);
 }
 
-async function render(state: PageState): Promise<void> {
+async function render(): Promise<void> {
+  const [state, settings] = await Promise.all([getPageState(), getDoodleSettings()]);
   removeAllHighlights();
 
-  if (!state.enabled) return;
+  if (!settings.view) return;
 
   for (const annotation of state.annotations) {
     renderAnnotation(annotation);
@@ -48,65 +47,46 @@ async function createHighlight(): Promise<void> {
 
   if (!exact.trim()) return;
 
+  const selector = {
+    ...selectorFromRange(range),
+    occurrence: occurrenceForRange(range)
+  };
+  const [state, settings] = await Promise.all([getPageState(), getDoodleSettings()]);
   const annotation: Annotation = {
     id: crypto.randomUUID(),
     kind: "highlight",
-    selector: {
-      ...selectorFromRange(range),
-      occurrence: occurrenceForRange(range)
-    },
-    color: DEFAULT_COLOR,
+    selector,
+    color: settings.color,
     createdAt: Date.now()
   };
 
-  const state = await getPageState();
-
   state.annotations.push(annotation);
   await setPageState(state);
-
-  // Re-render from the persisted model. This keeps the DOM as a projection
-  // of application state instead of making the DOM itself the source of truth.
-  await render(state);
 
   selection.removeAllRanges();
 }
 
 chrome.runtime.onMessage.addListener(
   (message: { type: string }, _sender, sendResponse) => {
-    void (async () => {
-      if (message.type === "DOODLE_TOGGLE") {
-        const state = await getPageState();
-        state.enabled = !state.enabled;
-        await setPageState(state);
-        await render(state);
-        sendResponse({ enabled: state.enabled });
-        return;
-      }
-
-      if (message.type === "DOODLE_GET_STATE") {
-        sendResponse(await getPageState());
-        return;
-      }
-
-      if (message.type === "DOODLE_HIGHLIGHT_SELECTION") {
-        await createHighlight();
-        sendResponse({ ok: true });
-      }
-    })();
-
+    if (message.type !== "DOODLE_HIGHLIGHT_SELECTION") return;
+    void createHighlight().then(() => sendResponse({ ok: true })).catch((error) => {
+      console.error("Doodle could not save the highlight", error);
+      sendResponse({ ok: false });
+    });
     return true;
   }
 );
 
 css();
 
-void (async () => {
-  const state = await getPageState();
-  await render(state);
-})();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (changes[DOODLE_VIEW_KEY] || changes[pageKey()])) {
+    void render();
+  }
+});
+void render();
 
-// Double-click remains a quick shortcut. The popup and context menu use the
-// same createHighlight function, so all entry points behave consistently.
+// Double-click remains a quick shortcut for the context menu action.
 document.addEventListener("dblclick", () => {
   void createHighlight();
 });
