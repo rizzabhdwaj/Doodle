@@ -7,14 +7,10 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        popup: resolve(__dirname, "src/popup/index.html"),
-        background: resolve(__dirname, "src/background/index.ts")
+        popup: resolve(__dirname, "src/popup/index.html")
       },
       output: {
-        entryFileNames: (chunk) => {
-          if (chunk.name === "background") return "background.js";
-          return "assets/[name].js";
-        },
+        entryFileNames: "assets/[name].js",
         chunkFileNames: "assets/[name]-[hash].js",
         assetFileNames: "assets/[name]-[hash][extname]"
       }

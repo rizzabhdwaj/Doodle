@@ -1,17 +1,20 @@
-import type { Annotation } from "../shared/types";
-import { DOODLE_VIEW_KEY, getDoodleView, getHighlightAppearance, getHighlightColor } from "../shared/settings";
-import { getPageState, pageKey, setPageState } from "../shared/storage";
+import { DOODLE_VIEW_KEY, getDoodleView, getHighlightAppearance } from "../shared/settings";
+import { pageKey, workspaceRequest } from "../shared/storage";
 import { renderHighlights, selectorFromRange } from "./highlighter";
 
 let renderVersion = 0;
-let pendingSave = Promise.resolve();
 
 async function render(): Promise<void> {
   const version = ++renderVersion;
-  const [state, view] = await Promise.all([getPageState(), getDoodleView()]);
-  const annotations = view ? state.annotations : [];
+  const url = location.href;
+  const [state, view] = await Promise.all([workspaceRequest(url, { kind: "read" }), getDoodleView()]);
+  const annotations = view ? state.doodles.find(({ id }) => id === state.activeId)?.annotations ?? [] : [];
   const appearance = annotations.length ? await getHighlightAppearance() : { opacity: 0 };
-  if (version === renderVersion) renderHighlights(annotations, appearance);
+  if (version === renderVersion && pageKey(url) === pageKey(location.href)) renderHighlights(annotations, appearance);
+}
+
+function refresh(): void {
+  void render().catch((error) => console.error("Doodle could not restore highlights", error));
 }
 
 async function createHighlight(): Promise<void> {
@@ -23,41 +26,28 @@ async function createHighlight(): Promise<void> {
   const selector = selectorFromRange(selection.getRangeAt(0));
   if (!selector) return;
   selection.removeAllRanges();
-  const url = location.href;
-
-  // Serialize rapid highlights so consecutive saves don't overwrite each other.
-  const save = pendingSave.then(async () => {
-    const [state, color] = await Promise.all([getPageState(url), getHighlightColor()]);
-    const annotation: Annotation = {
-      id: crypto.randomUUID(),
-      kind: "highlight",
-      selector,
-      color,
-      createdAt: Date.now()
-    };
-    state.annotations.push(annotation);
-    await setPageState(state, url);
-  });
-  pendingSave = save.catch((error) => console.error("Doodle could not save the highlight", error));
-  await save;
+  await workspaceRequest(location.href, { kind: "highlight", selector });
 }
 
 chrome.runtime.onMessage.addListener(
   (message: { type: string }, _sender, sendResponse) => {
-    if (message.type !== "DOODLE_HIGHLIGHT_SELECTION") return;
-    void createHighlight().then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    if (message?.type !== "DOODLE_HIGHLIGHT_SELECTION") return;
+    void createHighlight().then(() => sendResponse({ ok: true }), (error) => {
+      console.error("Doodle could not save the highlight", error);
+      sendResponse({ ok: false });
+    });
     return true;
   }
 );
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes[DOODLE_VIEW_KEY] || changes[pageKey()])) {
-    void render();
+  if (area === "local" && (changes[DOODLE_VIEW_KEY] || changes[pageKey(location.href)])) {
+    refresh();
   }
 });
-void render();
+refresh();
 
 // Double-click remains a quick shortcut for the context menu action.
 document.addEventListener("dblclick", () => {
-  void createHighlight().catch(() => { /* The save queue logs the error. */ });
+  void createHighlight().catch((error) => console.error("Doodle could not save the highlight", error));
 });

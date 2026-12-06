@@ -1,6 +1,4 @@
 {
-
-  
   "opacity": 0.40,
   "rough": {
     "enabled": true,
@@ -15,7 +13,7 @@
     "hachureAngle": -41,
     "disableMultiStroke": true
   },
- "colors": [
+  "colors": [
     { "label": "Butter", "value": "#F4D35E" },
     { "label": "Peach", "value": "#F4A261" },
     { "label": "Blush", "value": "#E98BA8" },

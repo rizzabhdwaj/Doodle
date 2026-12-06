@@ -11,8 +11,19 @@ The menu is only shown for a text selection. You can also double-click a word
 to highlight it. Click the Doodle toolbar icon to choose the color for new
 highlights or toggle **Doodle View**. Turning the view off hides saved highlights
 on all pages without deleting them. Both settings are remembered.
-Use **Clear highlights on this page** in the popup to remove all saved highlights
-for the current page.
+
+## Doodles on a webpage
+
+- Your first highlight creates an **Untitled** Doodle. Use **+** in the popup to
+  start a separate, empty Doodle, or click an existing one to switch layers.
+- Use **Rename** and **Delete** to manage each Doodle. Deleting a Doodle that
+  contains annotations requires confirmation. If you delete the active Doodle,
+  the next one in the list becomes active, or the previous one when there is no next one.
+- **Clear active Doodle’s highlights** keeps the Doodle and clears just its annotations.
+- Doodles and the active layer are stored locally by URL, shared by tabs showing
+  that URL, and restored on reload. Updates from multiple tabs are applied in
+  the order the background receives them. Existing highlights upgrade into an
+  **Untitled** Doodle automatically.
 
 ## Customize the highlight colors
 
@@ -33,23 +44,22 @@ Rebuild the extension, reload it in the browser, and refresh any open test pages
 
 ## Project Map
 
-- `src/background/index.ts`: runs in the extension background and creates the
-  right-click menu. It sends a highlight command to the active tab.
-- `src/content/index.ts`: runs inside webpages. It reads the selection, creates
-  annotations, saves them, and renders saved annotations.
+- `src/background/index.ts`: owns workspace writes and the right-click menu.
+- `src/content/index.ts`: reads selections in webpages, sends highlight requests,
+  and renders the active workspace in response to storage changes.
 - `src/content/highlighter.ts`: finds saved text and selects the plain or rough renderer.
 - `src/content/rough-highlights.ts`: draws Rough.js SVG strokes over the saved text.
 - `src/shared/types.ts`: the TypeScript shape of annotations and page state.
-- `src/shared/storage.ts`: converts a URL into a storage key and reads/writes
-  page state with `chrome.storage.local`.
+- `src/shared/storage.ts`: URL normalization, workspace requests, and serialized
+  per-page operations, including migration from the original annotation lists.
 - `src/shared/settings.ts`: defines the shared highlight color and Doodle View settings.
-- `src/popup/main.ts`: reads and saves the popup settings.
+- `src/popup/main.ts`: manages page workspaces and popup settings.
 - `src/popup/index.html`: the popup markup and small inline stylesheet.
 - `manifests/manifest.chrome.json`: Chrome MV3 manifest using a service worker.
 - `manifests/manifest.firefox.json`: Firefox manifest using background scripts.
-- `scripts/build.mjs`: bundles the content script, copies the selected manifest,
+- `scripts/build.mjs`: bundles the content and background scripts, copies the selected manifest,
   and prepares `popup.html`.
-- `vite.config.ts`: bundles the popup and background entry points.
+- `vite.config.ts`: bundles the popup.
 
 ## Build
 
@@ -95,6 +105,14 @@ Firefox (140 or later):
 
 After changing extension code, rebuild and use the browser's **Reload** button.
 
+## Workspace checks
+
+Run `npm test` (Node.js 22.18+) for workspace storage and migration checks.
+For a browser check, highlight a word on a fresh page, add a second Doodle with
+**+**, and highlight different text there. Switch layers and confirm that only
+the active Doodle’s highlights appear. Open the same URL in another tab to check
+synchronization, then refresh a tab and confirm that the active Doodle is restored.
+
 ## How The Right-Click Feature Works
 
 `src/background/index.ts` creates a parent menu named `Doodle` and a child
@@ -103,8 +121,9 @@ when no text is selected. When `Highlight` is clicked, the background script
 sends `DOODLE_HIGHLIGHT_SELECTION` to the page's content script.
 
 `src/content/index.ts` receives that message and calls `createHighlight()`. That
-function exits for an empty selection, builds an annotation for valid selected
-text, saves it, and rerenders the page from saved state.
+function exits for an empty selection. For valid selected text, it sends the
+selector to the background, which saves it to the active Doodle. Storage changes
+trigger rendering of the active layer in every open tab for that page.
 
 ## Persistence Limitation
 

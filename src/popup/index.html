@@ -5,47 +5,81 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Doodle</title>
     <style>
-      body {
-        width: 220px;
-        margin: 0;
-        padding: 16px;
-        font-family: system-ui, sans-serif;
+      :root {
+        color-scheme: light dark;
+        --paper: #fffaf0;
+        --ink: #302921;
+        --muted: #655a50;
+        --edge: #9a8776;
+        --active: #f7e5a9;
       }
-
-      h1 {
-        font-size: 18px;
-        margin: 0 0 12px;
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #2d2824;
+          --ink: #fbefe2;
+          --muted: #d5c3b4;
+          --edge: #9b8473;
+          --active: #53442d;
+        }
       }
-
-      fieldset {
-        border: 0;
-        padding: 0;
-        margin: 0;
-        display: grid;
-        gap: 12px;
-      }
-
-      label {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
-
-      #status {
-        margin-top: 10px;
-        font-size: 12px;
-      }
+      body { width: 312px; margin: 0; padding: 14px; background: var(--paper); color: var(--ink); font: 13px system-ui, sans-serif; }
+      h1, h2, p { margin: 0; }
+      h1 { margin-bottom: 12px; font-size: 20px; }
+      h2 { font-size: 14px; }
+      section, dialog { border: 1px solid var(--edge); border-radius: 11px 7px 12px 7px / 7px 11px 7px 11px; padding: 9px; }
+      .section-heading, label.setting, .doodle-row, .dialog-actions { display: flex; align-items: center; gap: 6px; }
+      .section-heading, label.setting { justify-content: space-between; }
+      button, select, input { font: inherit; color: inherit; }
+      button { cursor: pointer; background: var(--paper); border: 1px solid var(--edge); border-radius: 6px 4px 6px 4px; padding: 3px 6px; }
+      button:disabled { cursor: default; opacity: 0.55; }
+      button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+      #add-doodle { font-size: 17px; line-height: 1; min-width: 25px; }
+      #doodles { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; max-height: 220px; overflow-y: auto; }
+      .doodle-row { padding: 3px; border: 1px solid transparent; border-radius: 8px 5px 8px 5px; }
+      .doodle-row.active { background: var(--active); border-color: var(--edge); }
+      .doodle-row.just-activated { animation: activate 120ms ease-out; }
+      @keyframes activate { from { background-color: transparent; border-color: transparent; } }
+      .doodle-select { flex: 1; min-width: 0; text-align: left; padding: 2px 4px; background: transparent; border-color: transparent; }
+      .doodle-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+      .doodle-meta, #workspace-hint, #status { color: var(--muted); font-size: 11px; }
+      #workspace-hint { padding: 3px 0; }
+      fieldset { border: 0; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+      #status { margin-top: 8px; }
+      dialog { background: var(--paper); color: var(--ink); max-width: 250px; }
+      dialog form { display: grid; gap: 8px; }
+      #doodle-name { box-sizing: border-box; width: 100%; }
+      .dialog-actions { justify-content: flex-end; }
+      @media (prefers-reduced-motion: reduce) { .doodle-row.just-activated { animation: none; } }
     </style>
   </head>
   <body>
     <h1>Doodle</h1>
+    <section aria-labelledby="workspace-heading">
+      <div class="section-heading">
+        <h2 id="workspace-heading">Doodles on this page</h2>
+        <button id="add-doodle" type="button" aria-label="New Doodle" title="New Doodle" disabled>+</button>
+      </div>
+      <ul id="doodles"></ul>
+      <p id="workspace-hint">Loading Doodles…</p>
+    </section>
     <fieldset aria-label="Doodle settings" disabled>
-      <label>Highlight color <select id="highlight-color"></select></label>
-      <label>Doodle View <input id="doodle-view" type="checkbox" /></label>
-      <button id="clear-highlights" type="button">Clear highlights on this page</button>
+      <label class="setting">Highlight color <select id="highlight-color"></select></label>
+      <label class="setting">Doodle View <input id="doodle-view" type="checkbox" /></label>
     </fieldset>
+    <p><button id="clear-highlights" type="button" disabled>Clear active Doodle’s highlights</button></p>
     <div id="status" role="status" hidden></div>
 
+    <dialog id="workspace-dialog" aria-labelledby="dialog-title">
+      <form method="dialog">
+        <h2 id="dialog-title"></h2>
+        <p id="dialog-message"></p>
+        <label id="name-field">Name <input id="doodle-name" type="text" maxlength="80" /></label>
+        <div class="dialog-actions">
+          <button value="cancel" formnovalidate>Cancel</button>
+          <button id="confirm-action" value="confirm"></button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

@@ -1,3 +1,7 @@
+import { getHighlightColor } from "../shared/settings";
+import { createWorkspaceStore } from "../shared/storage";
+import type { WorkspaceAction, WorkspaceResponse } from "../shared/types";
+
 const MENU_ID = "doodle";
 const HIGHLIGHT_MENU_ID = "doodle-highlight";
 
@@ -30,5 +34,22 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== HIGHLIGHT_MENU_ID || tab?.id === undefined) return;
 
   // The content script owns the current selection and the highlight logic.
-  void chrome.tabs.sendMessage(tab.id, { type: "DOODLE_HIGHLIGHT_SELECTION" });
+  void chrome.tabs.sendMessage(tab.id, { type: "DOODLE_HIGHLIGHT_SELECTION" }).catch(() => {
+    // Browser-internal pages or tabs loaded before the extension may not have a listener.
+  });
+});
+
+const workspace = createWorkspaceStore({
+  async read(key) { return (await chrome.storage.local.get(key))[key]; },
+  async write(key, state) { await chrome.storage.local.set({ [key]: state }); }
+}, getHighlightColor);
+
+chrome.runtime.onMessage.addListener((message: { type: string; url: string; action: WorkspaceAction }, _sender,
+  sendResponse: (response: WorkspaceResponse) => void) => {
+  if (message?.type !== "DOODLE_WORKSPACE") return;
+  void Promise.resolve().then(() => workspace(message.url, message.action)).then(
+    (state) => sendResponse({ state }),
+    (error) => sendResponse({ error: error instanceof Error ? error.message : "Could not update Doodles." })
+  );
+  return true;
 });

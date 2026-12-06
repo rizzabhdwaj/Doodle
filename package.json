@@ -8,6 +8,7 @@
     "build:chrome": "tsc --noEmit && vite build && node scripts/build.mjs chrome",
     "build:firefox": "tsc --noEmit && vite build && node scripts/build.mjs firefox",
     "dev": "vite",
+    "test": "node --test",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

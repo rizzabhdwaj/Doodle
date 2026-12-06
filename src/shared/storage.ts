@@ -1,22 +1,137 @@
-import type { PageState } from "./types";
+import type { Annotation, Doodle, PageState, WorkspaceAction, WorkspaceResponse } from "./types";
 
-export function pageKey(url = location.href): string {
+export function pageKey(url: string): string {
   const parsed = new URL(url);
   // Hashes usually represent UI state/anchors, not a different document.
   return `${parsed.origin}${parsed.pathname}${parsed.search}`;
 }
 
-export async function getPageState(url = location.href): Promise<PageState> {
-  const key = pageKey(url);
-  const result = await chrome.storage.local.get(key);
-  return (result[key] as PageState | undefined) ?? {
-    annotations: []
-  };
+export function supportsDoodles(url: string): boolean {
+  return /^(https?|file):/.test(url);
 }
 
-export async function setPageState(
-  state: PageState,
-  url = location.href
-): Promise<void> {
-  await chrome.storage.local.set({ [pageKey(url)]: state });
+export async function workspaceRequest(url: string, action: WorkspaceAction): Promise<PageState> {
+  const response: WorkspaceResponse | undefined = await chrome.runtime.sendMessage({
+    type: "DOODLE_WORKSPACE", url, action
+  });
+  if (!response) throw new Error("Doodle could not reach its background script.");
+  if ("error" in response) throw new Error(response.error);
+  return response.state;
+}
+
+interface PageStorage {
+  read(page: string): Promise<unknown>;
+  write(page: string, state: PageState): Promise<void>;
+}
+
+function nextName(doodles: Doodle[]): string {
+  const names = new Set(doodles.map((doodle) => doodle.name));
+  let name = "Untitled";
+  for (let suffix = 2; names.has(name); suffix++) name = `Untitled-${suffix}`;
+  return name;
+}
+
+// Only the background owns this store. Reads, migrations and writes for a URL
+// share one queue, even if the commands came from different tabs or popups.
+export function createWorkspaceStore(storage: PageStorage, getColor: () => Promise<string>) {
+  const pending = new Map<string, Promise<PageState>>();
+
+  async function apply(page: string, action: WorkspaceAction): Promise<PageState> {
+    const stored = await storage.read(page) as PageState | { annotations?: Annotation[] } | undefined;
+    let state: PageState;
+    let dirty = false;
+    const now = Date.now();
+
+    function addDoodle(): Doodle {
+      const doodle: Doodle = {
+        id: crypto.randomUUID(), name: nextName(state.doodles), page,
+        createdAt: now, modifiedAt: now, annotations: []
+      };
+      state.doodles.push(doodle);
+      state.activeId = doodle.id;
+      dirty = true;
+      return doodle;
+    }
+
+    if (stored && "version" in stored && stored.version === 2) {
+      state = stored;
+    } else {
+      state = { version: 2, activeId: null, doodles: [] };
+      const legacy = stored && "annotations" in stored ? stored.annotations : undefined;
+      if (legacy?.length) {
+        const doodle = addDoodle();
+        doodle.annotations = legacy;
+        for (const annotation of legacy) {
+          doodle.createdAt = Math.min(doodle.createdAt, annotation.createdAt);
+        }
+      }
+    }
+
+    switch (action.kind) {
+      case "read":
+        break;
+      case "create":
+        addDoodle();
+        break;
+      case "highlight": {
+        const color = await getColor();
+        const target = state.doodles.find(({ id }) => id === state.activeId) ?? addDoodle();
+        target.annotations.push({
+          id: crypto.randomUUID(), kind: "highlight", selector: action.selector, color, createdAt: now
+        });
+        target.modifiedAt = now;
+        dirty = true;
+        break;
+      }
+      case "switch": {
+        if (!state.doodles.some(({ id }) => id === action.id)) throw new Error("That Doodle no longer exists.");
+        if (state.activeId !== action.id) {
+          state.activeId = action.id;
+          dirty = true;
+        }
+        break;
+      }
+      case "rename":
+      case "delete":
+      case "clear": {
+        const index = state.doodles.findIndex(({ id }) => id === action.id);
+        if (index < 0) throw new Error("That Doodle no longer exists.");
+        const doodle = state.doodles[index];
+        if (action.kind === "rename") {
+          const name = action.name.trim();
+          if (!name) throw new Error("Enter a name for your Doodle.");
+          doodle.name = name;
+          doodle.modifiedAt = now;
+        } else if (action.kind === "delete") {
+          if (doodle.annotations.length && !action.confirmed) {
+            throw new Error("This Doodle now contains annotations. Confirm before deleting it.");
+          }
+          state.doodles.splice(index, 1);
+          if (state.activeId === doodle.id) {
+            state.activeId = (state.doodles[index] ?? state.doodles[index - 1])?.id ?? null;
+          }
+        } else {
+          if (state.activeId !== doodle.id) throw new Error("The active Doodle changed. Try again.");
+          doodle.annotations = [];
+          doodle.modifiedAt = now;
+        }
+        dirty = true;
+        break;
+      }
+    }
+
+    if (dirty) await storage.write(page, state);
+    return state;
+  }
+
+  return function request(url: string, action: WorkspaceAction): Promise<PageState> {
+    if (!supportsDoodles(url)) return Promise.reject(new Error("Doodles aren’t available on this page."));
+    const page = pageKey(url);
+    const previous = pending.get(page);
+    const next = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(() => apply(page, action));
+    pending.set(page, next);
+    const release = () => { if (pending.get(page) === next) pending.delete(page); };
+    void next.then(release, release);
+    return next;
+  };
 }

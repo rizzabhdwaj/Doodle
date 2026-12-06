@@ -8,21 +8,22 @@ if (!['chrome', 'firefox'].includes(target)) {
 
 const manifestPath = `manifests/manifest.${target}.json`;
 
-// Manifest content scripts are classic scripts. Bundle this entry separately
-// so sharing code with the popup never gives it an ES module import.
-await build({
-  configFile: false,
-  build: {
-    outDir: "dist",
-    emptyOutDir: false,
-    lib: {
-      entry: "src/content/index.ts",
-      name: "DoodleContent",
-      formats: ["iife"],
-      fileName: () => "content.js"
+// Manifest scripts are classic scripts. Bundle each independently from the popup.
+for (const entry of ["content", "background"]) {
+  await build({
+    configFile: false,
+    build: {
+      outDir: "dist",
+      emptyOutDir: false,
+      lib: {
+        entry: `src/${entry}/index.ts`,
+        name: `doodle_${entry}`,
+        formats: ["iife"],
+        fileName: () => `${entry}.js`
+      }
     }
-  }
-});
+  });
+}
 
 await mkdir("dist", { recursive: true });
 await cp(manifestPath, "dist/manifest.json");
