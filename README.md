@@ -2,8 +2,6 @@
   <img src="dod.png" width="600">
 </p>
 
-# Doodle
-
 Doodle is a small Manifest V3 extension that stores webpage text highlights
 locally. The main workflow is:
 
