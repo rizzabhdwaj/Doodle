@@ -12,6 +12,7 @@ export interface RoughOptions {
   roughness: number;
   bowing: number;
   strokeWidth: number;
+  outlineTone: number;
   paddingX: number;
   paddingY: number;
   fillStyle: typeof fillStyles[number];
@@ -51,6 +52,7 @@ async function fetchHighlightConfig(): Promise<HighlightConfig> {
       roughness: numberInRange(rough.roughness, 0, 5, 1.5),
       bowing: numberInRange(rough.bowing, 0, 5, 1.2),
       strokeWidth: numberInRange(rough.strokeWidth, 0, 5, 0.8),
+      outlineTone: numberInRange(rough.outlineTone, -1, 1, -0.18),
       paddingX: numberInRange(rough.paddingX, 0, 12, 2),
       paddingY: numberInRange(rough.paddingY, 0, 12, 1),
       fillStyle: fillStyles.includes(rough.fillStyle) ? rough.fillStyle : "solid",

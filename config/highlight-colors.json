@@ -1,17 +1,21 @@
 {
-  "opacity": 0.60,
+
+  
+  "opacity": 0.40,
   "rough": {
     "enabled": true,
-    "roughness": 1.5,
-    "bowing": 1.2,
-    "strokeWidth": 1.8,
-    "paddingX": 2,
-    "paddingY": 1,
+    "roughness": 1.1,
+    "bowing": 0.6,
+    "strokeWidth": 1.0,
+    "outlineTone": -0.50,
+    "paddingX": 3,
+    "paddingY": 0.5,
     "fillStyle": "solid",
     "hachureGap": 4,
-    "hachureAngle": -41
+    "hachureAngle": -41,
+    "disableMultiStroke": true
   },
-  "colors": [
+ "colors": [
     { "label": "Butter", "value": "#F4D35E" },
     { "label": "Peach", "value": "#F4A261" },
     { "label": "Blush", "value": "#E98BA8" },

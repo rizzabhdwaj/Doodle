@@ -63,6 +63,16 @@ function seedFor(id: string): number {
   return (hash & 0x7fffffff) || 1;
 }
 
+function tintOutline(color: string, tone: number): string {
+  const target = tone < 0 ? 0 : 255;
+  const amount = Math.abs(tone);
+  const channels = [1, 3, 5].map((offset) => {
+    const channel = parseInt(color.slice(offset, offset + 2), 16);
+    return Math.round(channel + (target - channel) * amount).toString(16).padStart(2, "0");
+  });
+  return `#${channels.join("")}`;
+}
+
 export function drawRoughHighlights(highlights: RoughHighlight[], opacity: number, options: RoughOptions): () => void {
   const host = document.createElement("doodle-rough-highlights");
   host.setAttribute("aria-hidden", "true");
@@ -79,7 +89,11 @@ export function drawRoughHighlights(highlights: RoughHighlight[], opacity: numbe
   document.documentElement.append(host);
 
   const painter = rough.svg(svg);
-  const { paddingX, paddingY, ...sketch } = options;
+  const { paddingX, paddingY, outlineTone, ...sketch } = options;
+  const strokes = highlights.map((highlight) => ({
+    ...highlight,
+    stroke: sketch.strokeWidth === 0 ? "none" : tintOutline(highlight.color, outlineTone)
+  }));
   let frame: number | undefined;
   function paint(): void {
     frame = undefined;
@@ -89,13 +103,13 @@ export function drawRoughHighlights(highlights: RoughHighlight[], opacity: numbe
     host.style.mixBlendMode = r * 0.2126 + g * 0.7152 + b * 0.0722 > 128 ? "screen" : "multiply";
 
     const paths = document.createDocumentFragment();
-    for (const { id, color, ranges } of highlights) {
+    for (const { id, color, ranges, stroke } of strokes) {
       const seed = seedFor(id);
       for (const rect of joinLineRects(ranges)) {
         paths.append(painter.rectangle(
           rect.left - paddingX, rect.top - paddingY,
           rect.right - rect.left + paddingX * 2, rect.bottom - rect.top + paddingY * 2,
-          { ...sketch, fill: color, stroke: sketch.strokeWidth === 0 ? "none" : color, seed }
+          { ...sketch, fill: color, stroke, seed }
         ));
       }
     }

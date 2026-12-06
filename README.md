@@ -27,6 +27,8 @@ When enabled, [Rough.js](https://roughjs.com/) draws the marker strokes. Adjust
 the outline, and `paddingX`/`paddingY` for how far the stroke extends past the
 text. Use `fillStyle: "solid"` for a marker look or `"hachure"` for sketch lines;
 `hachureGap` and `hachureAngle` control their spacing and direction.
+Set `rough.outlineTone` from `-1` to `1` to tint the outline relative to the fill:
+negative values darken it, `0` matches the fill, and positive values lighten it.
 Rebuild the extension, reload it in the browser, and refresh any open test pages.
 
 ## Project Map
