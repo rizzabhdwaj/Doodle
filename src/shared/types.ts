@@ -30,6 +30,14 @@ export type Annotation = (TextAnnotation & { kind: AnnotationKind }) | MarkAnnot
 
 export interface PenPoint { x: number; y: number }
 
+export interface PenAnchor {
+  selector: string;
+  tag: string;
+  fingerprint: string;
+  width: number;
+  height: number;
+}
+
 export interface PenStyle {
   strokeWidth: number;
   opacity: number;
@@ -43,6 +51,7 @@ export interface PenStroke extends PenStyle {
   id: string;
   doodleId: string;
   points: PenPoint[];
+  anchored?: { anchor: PenAnchor; points: PenPoint[] };
   color: string;
   seed: number;
   createdAt: number;

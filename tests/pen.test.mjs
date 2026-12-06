@@ -49,6 +49,19 @@ test("one eraser drag is reversible across restarts and redo is cleared by a new
   assert.deepEqual(afterEdit.penHistory.redo, []);
 });
 
+test("margin ink keeps its shared anchor, negative offsets, and fallback through restart and undo", async () => {
+  const { request, reopen } = fixture();
+  const anchor = { selector: "main > p:nth-of-type(1)", tag: "p", fingerprint: "50:abc", width: 510, height: 52 };
+  const a = { ...stroke("a"), anchored: { anchor, points: [{ x: -30, y: 6 }, { x: -12, y: 24 }] } };
+  const b = { ...stroke("b"), anchored: { anchor, points: [{ x: -11, y: 8 }, { x: -4, y: 24 }] } };
+  const id = (await request(url, { kind: "pen-draw", id: null, stroke: a })).activeId;
+  await request(url, { kind: "pen-draw", id, stroke: b });
+  await request(url, { kind: "pen-erase", id, strokeIds: ["a"] });
+  const restored = active(await reopen()(url, { kind: "pen-undo", id }));
+  assert.deepEqual(restored.strokes.map(({ anchored, points, seed }) => ({ anchored, points, seed })),
+    [a, b].map(({ anchored, points, seed }) => ({ anchored, points, seed })));
+});
+
 test("workspace switches reject stale pen commits without affecting highlights or other history", async () => {
   const { request } = fixture();
   const first = active(await request(url, { kind: "pen-draw", id: null, stroke: stroke("first") }));

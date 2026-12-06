@@ -53,9 +53,13 @@ undoable pen actions are saved locally per Doodle. **Doodle View** hides drawing
 when you're not editing them. The `pen` section of `config/highlight-colors.json`
 sets defaults for new strokes independently of the highlight appearance.
 
-Drawings are anchored to document coordinates. They follow top-level scrolling
-and keep their original size in page pixels, but won’t follow elements that move
-after a responsive layout change, a page edit, or scrolling inside a nested pane.
+New drawings follow a nearby content element, including when drawn in a margin.
+Nearby strokes drawn in quick succession share an anchor so handwritten words
+and diagrams move together. When a sidebar or window resize moves the anchor,
+Doodle moves the ink without stretching it. Ink does not follow individual words
+that reflow within the same element. If an anchor no longer matches, the drawing
+is kept but hidden until the content can be found again. Older drawings and
+strokes drawn without a suitable anchor still use document coordinates.
 The pen is available on pages where Doodle can inject its content script.
 
 ## Customize the highlight colors
