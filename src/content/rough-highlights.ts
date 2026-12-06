@@ -16,7 +16,7 @@ interface Rect {
   bottom: number;
 }
 
-function visibleRects(range: Range, underline: boolean): Rect[] {
+export function textClip(range: Range): Rect {
   const clip = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
   for (let el = range.startContainer.parentElement; el && el !== document.body; el = el.parentElement) {
     const { overflowX, overflowY } = getComputedStyle(el);
@@ -31,7 +31,11 @@ function visibleRects(range: Range, underline: boolean): Rect[] {
       clip.bottom = Math.min(clip.bottom, box.top + el.clientTop + el.clientHeight);
     }
   }
+  return clip;
+}
 
+function visibleRects(range: Range, underline: boolean): Rect[] {
+  const clip = textClip(range);
   return Array.from(range.getClientRects()).filter((box) =>
     !underline || (box.bottom - 1 >= clip.top && box.bottom <= clip.bottom)
   ).map((box) => ({
@@ -82,7 +86,7 @@ export function drawRoughAnnotations(annotations: RoughTextAnnotation[], opacity
   host.setAttribute("aria-hidden", "true");
   Object.assign(host.style, {
     all: "initial", position: "fixed", inset: "0", display: "block", overflow: "hidden",
-    pointerEvents: "none", zIndex: "2147483646"
+    pointerEvents: "none", zIndex: "2147483645"
   });
 
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

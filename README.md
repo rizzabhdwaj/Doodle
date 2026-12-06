@@ -2,6 +2,11 @@
   <img src="dod.png" width="600">
 </p>
 
+<p align="center">
+  <strong>Doodle — the internet is your notebook.</strong><br>
+  Read. Think. Scribble. Remember.
+</p>
+
 Doodle is a small Manifest V3 extension that stores webpage text highlights
 locally. The main workflow is:
 
@@ -23,7 +28,13 @@ on all pages without deleting them. Both settings are remembered.
 - Use **Rename** and **Delete** to manage each Doodle. Deleting a Doodle that
   contains annotations requires confirmation. If you delete the active Doodle,
   the next one in the list becomes active, or the previous one when there is no next one.
-- **Clear highlights and underlines** clears text annotations in the active Doodle.
+- To attach a note, select text and choose **Doodle → Mark**. The matching
+  bookmark opens a plain-text note editor. Type to save automatically, then click
+  outside or press **Esc** to close it. Click the bookmark to reopen it. The
+  **Clear highlights, underlines, and Marks** button clears text annotations and
+  their notes in the active Doodle.
+- Marks retain their original color and appearance. If the original text and
+  its surroundings can no longer be found, the Mark remains stored in its Doodle.
 - Doodles and the active layer are stored locally by URL, shared by tabs showing
   that URL, and restored on reload. Updates from multiple tabs are applied in
   the order the background receives them. Existing highlights upgrade into an
@@ -139,7 +150,7 @@ synchronization, then refresh a tab and confirm that the active Doodle is restor
 ## How The Right-Click Feature Works
 
 `src/background/index.ts` creates a parent menu named `Doodle`. Its `Pen` entry
-is available without a selection, while `Highlight` and `Underline` require
+is available without a selection, while `Highlight`, `Underline`, and `Mark` require
 selected text. The background script forwards the chosen command to the page's
 content script.
 

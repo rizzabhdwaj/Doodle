@@ -1,4 +1,5 @@
 import type { Annotation, Doodle, PageState, PenEdit, WorkspaceAction, WorkspaceResponse } from "./types";
+import type { HighlightAppearance } from "./settings";
 
 export function pageKey(url: string): string {
   const parsed = new URL(url);
@@ -35,7 +36,8 @@ function nextName(doodles: Doodle[]): string {
 
 // Only the background owns this store. Reads, migrations and writes for a URL
 // share one queue, even if the commands came from different tabs or popups.
-export function createWorkspaceStore(storage: PageStorage, getColor: () => Promise<string>) {
+export function createWorkspaceStore(storage: PageStorage, getColor: () => Promise<string>,
+  getAppearance: () => Promise<HighlightAppearance> = async () => ({ opacity: 1 })) {
   const pending = new Map<string, Promise<PageState>>();
 
   async function apply(page: string, action: WorkspaceAction): Promise<PageState> {
@@ -76,13 +78,30 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
         addDoodle();
         break;
       case "highlight":
-      case "underline": {
+      case "underline":
+      case "mark": {
         const color = await getColor();
         const target = state.doodles.find(({ id }) => id === state.activeId) ?? addDoodle();
-        target.annotations.push({
-          id: crypto.randomUUID(), kind: action.kind, selector: action.selector, color, createdAt: now
-        });
+        const text = { selector: action.selector, color, createdAt: now };
+        if (action.kind === "mark") {
+          if (target.annotations.some(({ id }) => id === action.id)) break;
+          target.annotations.push({ ...text, id: action.id, kind: "mark", doodleId: target.id,
+            appearance: await getAppearance(), note: "", modifiedAt: now, noteRevision: 0 });
+        } else {
+          target.annotations.push({ ...text, id: crypto.randomUUID(), kind: action.kind });
+        }
         target.modifiedAt = now;
+        dirty = true;
+        break;
+      }
+      case "save-mark": {
+        // A closing editor can flush after the user has already switched Doodles.
+        const target = state.doodles.find(({ id }) => id === action.doodleId);
+        const mark = target?.annotations.find(({ id }) => id === action.id);
+        if (!target || mark?.kind !== "mark" || !Number.isFinite(action.revision) || action.revision <= mark.noteRevision) break;
+        mark.note = action.note;
+        mark.noteRevision = action.revision;
+        mark.modifiedAt = target.modifiedAt = now;
         dirty = true;
         break;
       }

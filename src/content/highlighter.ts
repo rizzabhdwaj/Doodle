@@ -1,10 +1,12 @@
-import type { Annotation, TextQuoteSelector } from "../shared/types";
+import type { Annotation, MarkAnnotation, TextQuoteSelector } from "../shared/types";
 import type { HighlightAppearance } from "../shared/settings";
 import { drawRoughAnnotations, type RoughTextAnnotation } from "./rough-highlights";
 
 const renderedNames = new Set<string>();
 let highlightStyles: CSSStyleSheet | undefined;
-let removeRoughAnnotations: (() => void) | undefined;
+let removeRoughAnnotations: (() => void)[] = [];
+
+export interface AnchoredMark { mark: MarkAnnotation; range: Range }
 
 function indexText() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
@@ -81,19 +83,31 @@ function findQuote(text: string, selector: TextQuoteSelector): number {
   return -1;
 }
 
-export function renderTextAnnotations(annotations: Annotation[], { opacity, rough }: HighlightAppearance): void {
-  removeRoughAnnotations?.();
-  removeRoughAnnotations = undefined;
+function findMark(text: string, { exact, start, prefix, suffix }: TextQuoteSelector): number {
+  const context = prefix + exact + suffix;
+  if (!exact.trim() || (!prefix && !suffix && text !== exact)) return -1;
+  if (start !== undefined && start >= prefix.length && text.startsWith(context, start - prefix.length)) return start;
+  const match = text.indexOf(context);
+  return match >= 0 && text.indexOf(context, match + 1) < 0 ? match + prefix.length : -1;
+}
+
+export function renderTextAnnotations(annotations: Annotation[], appearance: HighlightAppearance): AnchoredMark[] {
+  for (const remove of removeRoughAnnotations) remove();
+  removeRoughAnnotations = [];
   for (const name of renderedNames) CSS.highlights.delete(name);
   renderedNames.clear();
-  if (annotations.length === 0 || opacity === 0) return;
+  if (annotations.length === 0) return [];
 
   const { text, spans } = indexText();
-  const byColor = new Map<string, Highlight>();
-  const roughAnnotations: RoughTextAnnotation[] = [];
+  const plain = new Map<string, { hex: string; opacity: number; highlight: Highlight }>();
+  const roughGroups = new Map<string, { appearance: HighlightAppearance; annotations: RoughTextAnnotation[] }>();
+  const marks: AnchoredMark[] = [];
 
-  for (const { id, kind, selector, color } of annotations) {
-    const start = findQuote(text, selector);
+  for (const annotation of annotations) {
+    const { id, kind, selector, color } = annotation;
+    const { opacity, rough } = annotation.kind === "mark" ? annotation.appearance : appearance;
+    if (!opacity && kind !== "mark") continue;
+    const start = kind === "mark" ? findMark(text, selector) : findQuote(text, selector);
     if (start < 0) continue;
     const end = start + selector.exact.length;
     const firstIndex = spans.findIndex((span) => span.start <= start && start < span.end);
@@ -101,6 +115,14 @@ export function renderTextAnnotations(annotations: Annotation[], { opacity, roug
     if (firstIndex < 0 || lastIndex < firstIndex) continue;
 
     const hex = /^#[0-9a-f]{6}$/i.test(color) ? color.slice(1).toLowerCase() : "ffcc00";
+    if (annotation.kind === "mark") {
+      const last = spans[lastIndex];
+      const range = document.createRange();
+      range.setStart(last.node, Math.max(0, start - last.start));
+      range.setEnd(last.node, end - last.start);
+      marks.push({ mark: annotation, range });
+    }
+    if (!opacity) continue;
     if (rough || kind === "underline") {
       // Use text-only ranges so the overlay never fills entire inline elements.
       const ranges = spans.slice(firstIndex, lastIndex + 1).map(({ node, start: offset }) => {
@@ -109,7 +131,13 @@ export function renderTextAnnotations(annotations: Annotation[], { opacity, roug
         range.setEnd(node, Math.min(node.length, end - offset));
         return range;
       });
-      roughAnnotations.push({ id, kind, color: `#${hex}`, ranges });
+      const key = JSON.stringify([opacity, rough]);
+      let group = roughGroups.get(key);
+      if (!group) {
+        group = { appearance: { opacity, rough }, annotations: [] };
+        roughGroups.set(key, group);
+      }
+      group.annotations.push({ id, kind: kind === "underline" ? "underline" : "highlight", color: `#${hex}`, ranges });
       continue;
     }
 
@@ -119,28 +147,31 @@ export function renderTextAnnotations(annotations: Annotation[], { opacity, roug
     range.setStart(first.node, start - first.start);
     range.setEnd(last.node, end - last.start);
 
-    let highlight = byColor.get(hex);
-    if (!highlight) {
-      highlight = new Highlight();
-      byColor.set(hex, highlight);
+    const key = `doodle-highlight-${hex}${opacity === appearance.opacity ? "" : `-${String(opacity).replace(".", "-")}`}`;
+    let group = plain.get(key);
+    if (!group) {
+      group = { hex, opacity, highlight: new Highlight() };
+      plain.set(key, group);
     }
-    highlight.add(range);
+    group.highlight.add(range);
   }
 
-  if (roughAnnotations.length) removeRoughAnnotations = drawRoughAnnotations(roughAnnotations, opacity, rough);
-  if (!byColor.size) return;
+  for (const { appearance: { opacity, rough }, annotations } of roughGroups.values()) {
+    removeRoughAnnotations.push(drawRoughAnnotations(annotations, opacity, rough));
+  }
+  if (!plain.size) return marks;
 
   if (!highlightStyles) {
     highlightStyles = new CSSStyleSheet();
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, highlightStyles];
   }
   const rules: string[] = [];
-  for (const [hex, highlight] of byColor) {
-    const name = `doodle-highlight-${hex}`;
+  for (const [name, { hex, opacity, highlight }] of plain) {
     const rgb = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
     rules.push(`::highlight(${name}) { background-color: rgb(${rgb.join(" ")} / ${opacity}); }`);
     CSS.highlights.set(name, highlight);
     renderedNames.add(name);
   }
   highlightStyles.replaceSync(rules.join("\n"));
+  return marks;
 }

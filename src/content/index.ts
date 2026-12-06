@@ -3,9 +3,13 @@ import { pageKey, workspaceRequest } from "../shared/storage";
 import type { AnnotationKind } from "../shared/types";
 import { renderTextAnnotations, selectorFromRange } from "./highlighter";
 import { createPen } from "./pen";
+import { createMarkEditor } from "./mark-editor";
 
 let renderVersion = 0;
 const pen = createPen(render);
+let repaintMarks: (() => void) | undefined;
+let newMark: { id: string; doodleId: string | null; page: string } | undefined;
+const marks = createMarkEditor(() => repaintMarks?.());
 
 async function render(): Promise<void> {
   const version = ++renderVersion;
@@ -16,14 +20,24 @@ async function render(): Promise<void> {
   pen.update(url, doodle, view);
   const annotations = view ? doodle?.annotations ?? [] : [];
   const appearance = annotations.length ? await getHighlightAppearance() : { opacity: 0 };
-  if (version === renderVersion && pageKey(url) === pageKey(location.href)) renderTextAnnotations(annotations, appearance);
+  if (version !== renderVersion || pageKey(url) !== pageKey(location.href)) return;
+  const hasMarks = annotations.some(({ kind }) => kind === "mark");
+  repaintMarks = () => {
+    if (pageKey(url) !== pageKey(location.href)) return;
+    marks.update(url, renderTextAnnotations(annotations, appearance), hasMarks);
+    if (newMark?.page === pageKey(url)) {
+      if (newMark.doodleId === state.activeId) marks.open(newMark.id);
+      newMark = undefined;
+    }
+  };
+  repaintMarks();
 }
 
 function refresh(): void {
   void render().catch((error) => console.error("Doodle could not restore annotations", error));
 }
 
-async function annotateSelection(kind: AnnotationKind): Promise<void> {
+async function annotateSelection(kind: AnnotationKind | "mark"): Promise<void> {
   if (pen.isActive()) return;
   // A right-click does not create a new selection. It leaves the user's
   // existing selection in the page, so this is the source of truth.
@@ -33,13 +47,23 @@ async function annotateSelection(kind: AnnotationKind): Promise<void> {
   const selector = selectorFromRange(selection.getRangeAt(0));
   if (!selector) return;
   selection.removeAllRanges();
-  await workspaceRequest(location.href, { kind, selector });
+  const url = location.href;
+  if (kind !== "mark") {
+    await workspaceRequest(url, { kind, selector });
+    return;
+  }
+  const id = crypto.randomUUID();
+  const state = await workspaceRequest(url, { kind, id, selector });
+  if (pageKey(url) !== pageKey(location.href)) return;
+  newMark = { id, doodleId: state.activeId, page: pageKey(url) };
+  await render();
 }
 
 chrome.runtime.onMessage.addListener(
   (message: { type: string }, _sender, sendResponse) => {
-    const action = message?.type === "DOODLE_TOGGLE_PEN" ? pen.toggle :
+    const action = message?.type === "DOODLE_TOGGLE_PEN" ? () => { marks.close(); return pen.toggle(); } :
       message?.type === "DOODLE_HIGHLIGHT_SELECTION" ? () => annotateSelection("highlight") :
+      message?.type === "DOODLE_MARK_SELECTION" ? () => annotateSelection("mark") :
       message?.type === "DOODLE_UNDERLINE_SELECTION" ? () => annotateSelection("underline") : undefined;
     if (!action) return;
     void action().then(() => sendResponse({ ok: true }), (error) => {

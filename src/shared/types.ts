@@ -1,3 +1,5 @@
+import type { HighlightAppearance } from "./settings";
+
 export type AnnotationKind = "highlight" | "underline";
 
 export interface TextQuoteSelector {
@@ -8,13 +10,23 @@ export interface TextQuoteSelector {
   start?: number;
 }
 
-export interface Annotation {
+interface TextAnnotation {
   id: string;
-  kind: AnnotationKind;
   selector: TextQuoteSelector;
   color: string;
   createdAt: number;
 }
+
+export interface MarkAnnotation extends TextAnnotation {
+  kind: "mark";
+  doodleId: string;
+  appearance: HighlightAppearance;
+  note: string;
+  modifiedAt: number;
+  noteRevision: number;
+}
+
+export type Annotation = (TextAnnotation & { kind: AnnotationKind }) | MarkAnnotation;
 
 export interface PenPoint { x: number; y: number }
 
@@ -64,6 +76,8 @@ export type WorkspaceAction =
   | { kind: "rename"; id: string; name: string }
   | { kind: "delete"; id: string; confirmed: boolean }
   | { kind: AnnotationKind; selector: TextQuoteSelector }
+  | { kind: "mark"; id: string; selector: TextQuoteSelector }
+  | { kind: "save-mark"; doodleId: string; id: string; note: string; revision: number }
   | { kind: "pen-draw"; id: string | null; stroke: Omit<PenStroke, "doodleId" | "createdAt"> }
   | { kind: "pen-erase"; id: string; strokeIds: string[] }
   | { kind: "pen-undo" | "pen-redo"; id: string };

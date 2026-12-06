@@ -1,4 +1,4 @@
-import { getHighlightColor } from "../shared/settings";
+import { getHighlightAppearance, getHighlightColor } from "../shared/settings";
 import { createWorkspaceStore } from "../shared/storage";
 import type { WorkspaceAction, WorkspaceResponse } from "../shared/types";
 
@@ -6,6 +6,7 @@ const MENU_ID = "doodle";
 const HIGHLIGHT_MENU_ID = "doodle-highlight";
 const UNDERLINE_MENU_ID = "doodle-underline";
 const PEN_MENU_ID = "doodle-pen";
+const MARK_MENU_ID = "doodle-mark";
 
 function createContextMenus(): void {
   // Remove old entries first. This makes reloading the unpacked extension safe
@@ -38,6 +39,13 @@ function createContextMenus(): void {
       title: "Pen",
       contexts: ["all"]
     });
+
+    chrome.contextMenus.create({
+      id: MARK_MENU_ID,
+      parentId: MENU_ID,
+      title: "Mark",
+      contexts: ["selection"]
+    });
   });
 }
 
@@ -51,6 +59,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab?.id === undefined) return;
   const type = info.menuItemId === HIGHLIGHT_MENU_ID ? "DOODLE_HIGHLIGHT_SELECTION" :
     info.menuItemId === UNDERLINE_MENU_ID ? "DOODLE_UNDERLINE_SELECTION" :
+    info.menuItemId === MARK_MENU_ID ? "DOODLE_MARK_SELECTION" :
     info.menuItemId === PEN_MENU_ID ? "DOODLE_TOGGLE_PEN" : undefined;
   if (!type) return;
 
@@ -63,7 +72,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 const workspace = createWorkspaceStore({
   async read(key) { return (await chrome.storage.local.get(key))[key]; },
   async write(key, state) { await chrome.storage.local.set({ [key]: state }); }
-}, getHighlightColor);
+}, getHighlightColor, getHighlightAppearance);
 
 chrome.runtime.onMessage.addListener((message: { type: string; url: string; action: WorkspaceAction }, _sender,
   sendResponse: (response: WorkspaceResponse) => void) => {
