@@ -5,6 +5,9 @@
   "description": "Annotate and doodle on webpages.",
   "permissions": ["storage", "tabs", "contextMenus"],
   "host_permissions": ["<all_urls>"],
+  "web_accessible_resources": [
+    { "resources": ["highlight-colors.json"], "matches": ["<all_urls>"] }
+  ],
   "background": {
     "service_worker": "background.js"
   },

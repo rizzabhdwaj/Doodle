@@ -26,6 +26,7 @@ await build({
 
 await mkdir("dist", { recursive: true });
 await cp(manifestPath, "dist/manifest.json");
+await cp("config/highlight-colors.json", "dist/highlight-colors.json");
 
 let html = await readFile("src/popup/index.html", "utf8");
 html = html.replace(

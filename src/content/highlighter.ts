@@ -1,159 +1,122 @@
-import type { Annotation } from "../shared/types";
+import type { Annotation, TextQuoteSelector } from "../shared/types";
 
-const HIGHLIGHT_CLASS = "doodle-highlight";
+const renderedNames = new Set<string>();
+let highlightStyles: CSSStyleSheet | undefined;
 
-function textNodes(root: Node = document.body): Text[] {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+function indexText() {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
-      if (!parent) return NodeFilter.FILTER_REJECT;
-      if (
-        parent.closest(
-          "script,style,noscript,textarea,input,select,option,[contenteditable='true']"
-        )
-      ) {
+      if (!node.nodeValue || !parent || parent.closest(
+        "script,style,noscript,textarea,input,select,option,[contenteditable='true']"
+      )) {
         return NodeFilter.FILTER_REJECT;
       }
-      return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
     }
   });
 
-  const nodes: Text[] = [];
-  let current: Node | null;
-  while ((current = walker.nextNode())) nodes.push(current as Text);
-  return nodes;
+  let text = "";
+  const spans: { node: Text; start: number; end: number }[] = [];
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const start = text.length;
+    text += (node as Text).data;
+    spans.push({ node: node as Text, start, end: text.length });
+  }
+  return { text, spans };
 }
 
-function findQuote(
-  exact: string,
-  occurrence = 0
-): { start: Text; startOffset: number; end: Text; endOffset: number } | null {
-  if (!exact) return null;
+export function selectorFromRange(range: Range): TextQuoteSelector | null {
+  const { text, spans } = indexText();
+  let start: number | undefined;
+  let end = 0;
 
-  const nodes = textNodes();
-  let occurrenceCount = 0;
-
-  let stream = "";
-  const ranges: { node: Text; start: number; end: number }[] = [];
-
-  for (const node of nodes) {
-    const value = node.nodeValue ?? "";
-    const start = stream.length;
-    stream += value;
-    ranges.push({ node, start, end: stream.length });
+  for (const span of spans) {
+    if (!range.intersectsNode(span.node)) continue;
+    const sliceStart = range.startContainer === span.node ? range.startOffset : 0;
+    const sliceEnd = range.endContainer === span.node ? range.endOffset : span.node.length;
+    if (sliceStart >= sliceEnd) continue;
+    start ??= span.start + sliceStart;
+    end = span.start + sliceEnd;
   }
 
+  if (start === undefined) return null;
+  const exact = text.slice(start, end);
+  if (!exact.trim()) return null;
+
+  let occurrence = 0;
   let from = 0;
   while (true) {
-    const index = stream.indexOf(exact, from);
-    if (index === -1) return null;
-
-    if (occurrenceCount === occurrence) {
-      const endIndex = index + exact.length;
-
-      const startRange = ranges.find(
-        (r) => index >= r.start && index <= r.end
-      );
-      const endRange = ranges.find(
-        (r) => endIndex >= r.start && endIndex <= r.end
-      );
-
-      if (!startRange || !endRange) return null;
-
-      return {
-        start: startRange.node,
-        startOffset: index - startRange.start,
-        end: endRange.node,
-        endOffset: endIndex - endRange.start
-      };
-    }
-
-    occurrenceCount++;
-    from = index + Math.max(1, exact.length);
+    const match = text.indexOf(exact, from);
+    if (match < 0 || match >= start) break;
+    occurrence++;
+    from = match + 1;
   }
-}
-
-export function selectorFromRange(range: Range) {
-  const exact = range.toString();
-  const fullText = document.body.innerText;
-  const start = fullText.indexOf(exact);
 
   return {
     exact,
-    prefix: start >= 0 ? fullText.slice(Math.max(0, start - 40), start) : "",
-    suffix:
-      start >= 0
-        ? fullText.slice(start + exact.length, start + exact.length + 40)
-        : ""
+    start,
+    occurrence,
+    prefix: text.slice(Math.max(0, start - 40), start),
+    suffix: text.slice(end, end + 40)
   };
 }
 
-function highlightRange(
-  range: Range,
-  color: string,
-  annotationId: string
-): void {
-  if (range.collapsed || !range.toString().trim()) return;
+function findQuote(text: string, selector: TextQuoteSelector): number {
+  const { exact, start, occurrence = 0 } = selector;
+  if (!exact.trim()) return -1;
+  if (start !== undefined && text.startsWith(exact, start)) return start;
 
-  const fragment = range.cloneContents();
-  const wrapper = document.createElement("span");
-  wrapper.className = HIGHLIGHT_CLASS;
-  wrapper.dataset.doodleId = annotationId;
-  wrapper.style.setProperty("--doodle-highlight-color", color);
-  wrapper.appendChild(fragment);
-
-  range.deleteContents();
-  range.insertNode(wrapper);
-}
-
-export function removeAllHighlights(): void {
-  document.querySelectorAll<HTMLElement>(`.${HIGHLIGHT_CLASS}`).forEach((el) => {
-    const parent = el.parentNode;
-    if (!parent) return;
-
-    while (el.firstChild) parent.insertBefore(el.firstChild, el);
-    el.remove();
-    parent.normalize();
-  });
-}
-
-export function renderAnnotation(annotation: Annotation): boolean {
-  const exact = annotation.selector.exact;
-  const occurrence = getSavedOccurrence(annotation);
-
-  const found = findQuote(exact, occurrence);
-  if (!found) return false;
-
-  const range = document.createRange();
-  range.setStart(found.start, found.startOffset);
-  range.setEnd(found.end, found.endOffset);
-
-  if (!range.toString().trim()) return false;
-  highlightRange(range, annotation.color, annotation.id);
-  return true;
-}
-
-function getSavedOccurrence(annotation: Annotation): number {
-  return annotation.selector.occurrence ?? 0;
-}
-
-export function occurrenceForRange(range: Range): number {
-  const exact = range.toString();
-  if (!exact) return 0;
-
-  const before = document.createRange();
-  before.selectNodeContents(document.body);
-  before.setEnd(range.startContainer, range.startOffset);
-
-  let count = 0;
   let from = 0;
+  for (let i = 0; i <= occurrence; i++) {
+    const match = text.indexOf(exact, from);
+    if (match === -1 || i === occurrence) return match;
+    // Older selectors counted only non-overlapping matches.
+    from = match + (start === undefined ? exact.length : 1);
+  }
+  return -1;
+}
 
-  while (true) {
-    const index = before.toString().indexOf(exact, from);
-    if (index === -1) break;
-    count++;
-    from = index + Math.max(1, exact.length);
+export function renderHighlights(annotations: Annotation[]): void {
+  for (const name of renderedNames) CSS.highlights.delete(name);
+  renderedNames.clear();
+  if (annotations.length === 0) return;
+
+  const { text, spans } = indexText();
+  const byColor = new Map<string, Highlight>();
+
+  for (const { selector, color } of annotations) {
+    const start = findQuote(text, selector);
+    if (start < 0) continue;
+    const end = start + selector.exact.length;
+    const first = spans.find((span) => span.start <= start && start < span.end);
+    const last = spans.find((span) => span.start < end && end <= span.end);
+    if (!first || !last) continue;
+
+    const range = document.createRange();
+    range.setStart(first.node, start - first.start);
+    range.setEnd(last.node, end - last.start);
+
+    const hex = /^#[0-9a-f]{6}$/i.test(color) ? color.slice(1).toLowerCase() : "ffcc00";
+    let highlight = byColor.get(hex);
+    if (!highlight) {
+      highlight = new Highlight();
+      byColor.set(hex, highlight);
+    }
+    highlight.add(range);
   }
 
-  return count;
+  if (!highlightStyles) {
+    highlightStyles = new CSSStyleSheet();
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, highlightStyles];
+  }
+  const rules: string[] = [];
+  for (const [hex, highlight] of byColor) {
+    const name = `doodle-highlight-${hex}`;
+    rules.push(`::highlight(${name}) { background-color: #${hex}; color: #000; }`);
+    CSS.highlights.set(name, highlight);
+    renderedNames.add(name);
+  }
+  highlightStyles.replaceSync(rules.join("\n"));
 }

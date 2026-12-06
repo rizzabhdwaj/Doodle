@@ -14,14 +14,22 @@ on all pages without deleting them. Both settings are remembered.
 Use **Clear highlights on this page** in the popup to remove all saved highlights
 for the current page.
 
+## Customize the highlight colors
+
+Edit [`config/highlight-colors.json`](config/highlight-colors.json) to add, rename,
+reorder, or remove dropdown options. Each entry has a `label` and a six-digit hex
+`value`, for example `{ "label": "Butter", "value": "#F4D35E" }`. Keep at least
+one entry: the first color is the default when no saved choice is available.
+Rebuild the extension, reload it in the browser, and refresh any open test pages.
+
 ## Project Map
 
 - `src/background/index.ts`: runs in the extension background and creates the
   right-click menu. It sends a highlight command to the active tab.
 - `src/content/index.ts`: runs inside webpages. It reads the selection, creates
   annotations, saves them, and renders saved annotations.
-- `src/content/highlighter.ts`: finds saved text again and wraps it in a
-  highlight element. This file contains DOM-specific code only.
+- `src/content/highlighter.ts`: finds saved text and paints it with the browser's
+  Custom Highlight API without modifying the page's elements.
 - `src/shared/types.ts`: the TypeScript shape of annotations and page state.
 - `src/shared/storage.ts`: converts a URL into a storage key and reads/writes
   page state with `chrome.storage.local`.
@@ -69,7 +77,7 @@ Chrome/Chromium:
 3. Click **Load unpacked**.
 4. Select this project's `dist` directory.
 
-Firefox:
+Firefox (140 or later):
 
 1. Run `npm run build:firefox`.
 2. Open `about:debugging#/runtime/this-firefox`.
@@ -91,7 +99,7 @@ text, saves it, and rerenders the page from saved state.
 
 ## Persistence Limitation
 
-Highlights are located using the selected text and its occurrence in the page.
+Highlights are located using the selected text, its offset, and its occurrence in the page.
 Dynamic websites can change their text or DOM structure, so an annotation may
 not be found after a major page update. A production version should use a more
 robust TextQuote/TextPosition locator with mutation-aware re-anchoring.

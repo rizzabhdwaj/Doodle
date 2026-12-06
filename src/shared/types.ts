@@ -5,6 +5,7 @@ export interface TextQuoteSelector {
   prefix: string;
   suffix: string;
   occurrence?: number;
+  start?: number;
 }
 
 export interface Annotation {

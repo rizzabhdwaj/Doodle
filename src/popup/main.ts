@@ -1,4 +1,6 @@
-import { DOODLE_VIEW_KEY, HIGHLIGHT_COLOR_KEY, HIGHLIGHT_COLORS, getDoodleSettings } from "../shared/settings";
+import {
+  DOODLE_VIEW_KEY, HIGHLIGHT_COLOR_KEY, getDoodleView, getHighlightColor, getHighlightColors
+} from "../shared/settings";
 import { pageKey } from "../shared/storage";
 
 const controls = document.querySelector("fieldset")!;
@@ -7,19 +9,18 @@ const view = document.querySelector<HTMLInputElement>("#doodle-view")!;
 const clearButton = document.querySelector<HTMLButtonElement>("#clear-highlights")!;
 const status = document.querySelector<HTMLDivElement>("#status")!;
 
-for (const { label, value } of HIGHLIGHT_COLORS) {
-  color.add(new Option(label, value));
-}
-
 function showStatus(message: string): void {
   status.textContent = message;
   status.hidden = !message;
 }
 
 async function loadSettings(): Promise<void> {
-  const settings = await getDoodleSettings();
-  color.value = settings.color;
-  view.checked = settings.view;
+  const [colors, selected, enabled] = await Promise.all([
+    getHighlightColors(), getHighlightColor(), getDoodleView()
+  ]);
+  color.replaceChildren(...colors.map(({ label, value }) => new Option(label, value)));
+  color.value = selected;
+  view.checked = enabled;
 }
 
 async function save(key: string, value: string | boolean): Promise<void> {
