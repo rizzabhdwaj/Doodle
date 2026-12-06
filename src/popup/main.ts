@@ -54,7 +54,7 @@ async function perform(action: WorkspaceAction): Promise<void> {
   if (!url) return;
   try {
     await workspaceRequest(url, action);
-    showStatus(action.kind === "clear" ? "Cleared highlights in the active Doodle." : "");
+    showStatus(action.kind === "clear" ? "Cleared highlights and underlines in the active Doodle." : "");
   } catch (error) {
     showStatus(error instanceof Error ? error.message : "Could not update Doodles.");
   }

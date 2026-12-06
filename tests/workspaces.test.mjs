@@ -107,3 +107,21 @@ test("legacy annotations migrate once without changing IDs, colors, or anchors",
   await workspace(url, deleteDoodle(first.activeId, true));
   assert.equal((await createWorkspaceStore(storage, color)(url, read)).doodles.length, 0);
 });
+
+test("underlines preserve their type, color, and selection in the active workspace", async () => {
+  const storage = memoryStore();
+  const workspace = createWorkspaceStore(storage, color);
+  const quote = { exact: "two words", prefix: "one ", suffix: " three", start: 4 };
+  const first = active(await workspace(url, { kind: "underline", selector: quote }));
+  assert.equal(first.name, "Untitled");
+  await workspace(url, highlight("another quote"));
+  const second = active(await workspace(url, create));
+  assert.deepEqual(second.annotations, []);
+
+  const reopened = createWorkspaceStore(storage, color);
+  const switched = active(await reopened(url, switchTo(first.id)));
+  assert.deepEqual(switched.annotations.map(({ kind }) => kind), ["underline", "highlight"]);
+  assert.deepEqual(switched.annotations[0].selector, quote);
+  assert.equal(switched.annotations[0].color, await color());
+  assert.deepEqual(active(await reopened(url, { kind: "clear", id: first.id })).annotations, []);
+});

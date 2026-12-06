@@ -1,4 +1,4 @@
-export type AnnotationKind = "highlight";
+export type AnnotationKind = "highlight" | "underline";
 
 export interface TextQuoteSelector {
   exact: string;
@@ -63,7 +63,7 @@ export type WorkspaceAction =
   | { kind: "switch" | "clear"; id: string }
   | { kind: "rename"; id: string; name: string }
   | { kind: "delete"; id: string; confirmed: boolean }
-  | { kind: "highlight"; selector: TextQuoteSelector }
+  | { kind: AnnotationKind; selector: TextQuoteSelector }
   | { kind: "pen-draw"; id: string | null; stroke: Omit<PenStroke, "doodleId" | "createdAt"> }
   | { kind: "pen-erase"; id: string; strokeIds: string[] }
   | { kind: "pen-undo" | "pen-redo"; id: string };

@@ -1,10 +1,10 @@
 import type { Annotation, TextQuoteSelector } from "../shared/types";
 import type { HighlightAppearance } from "../shared/settings";
-import { drawRoughHighlights, type RoughHighlight } from "./rough-highlights";
+import { drawRoughAnnotations, type RoughTextAnnotation } from "./rough-highlights";
 
 const renderedNames = new Set<string>();
 let highlightStyles: CSSStyleSheet | undefined;
-let removeRoughHighlights: (() => void) | undefined;
+let removeRoughAnnotations: (() => void) | undefined;
 
 function indexText() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
@@ -81,18 +81,18 @@ function findQuote(text: string, selector: TextQuoteSelector): number {
   return -1;
 }
 
-export function renderHighlights(annotations: Annotation[], { opacity, rough }: HighlightAppearance): void {
-  removeRoughHighlights?.();
-  removeRoughHighlights = undefined;
+export function renderTextAnnotations(annotations: Annotation[], { opacity, rough }: HighlightAppearance): void {
+  removeRoughAnnotations?.();
+  removeRoughAnnotations = undefined;
   for (const name of renderedNames) CSS.highlights.delete(name);
   renderedNames.clear();
   if (annotations.length === 0 || opacity === 0) return;
 
   const { text, spans } = indexText();
   const byColor = new Map<string, Highlight>();
-  const roughHighlights: RoughHighlight[] = [];
+  const roughAnnotations: RoughTextAnnotation[] = [];
 
-  for (const { id, selector, color } of annotations) {
+  for (const { id, kind, selector, color } of annotations) {
     const start = findQuote(text, selector);
     if (start < 0) continue;
     const end = start + selector.exact.length;
@@ -101,7 +101,7 @@ export function renderHighlights(annotations: Annotation[], { opacity, rough }: 
     if (firstIndex < 0 || lastIndex < firstIndex) continue;
 
     const hex = /^#[0-9a-f]{6}$/i.test(color) ? color.slice(1).toLowerCase() : "ffcc00";
-    if (rough) {
+    if (rough || kind === "underline") {
       // Use text-only ranges so the overlay never fills entire inline elements.
       const ranges = spans.slice(firstIndex, lastIndex + 1).map(({ node, start: offset }) => {
         const range = document.createRange();
@@ -109,7 +109,7 @@ export function renderHighlights(annotations: Annotation[], { opacity, rough }: 
         range.setEnd(node, Math.min(node.length, end - offset));
         return range;
       });
-      roughHighlights.push({ id, color: `#${hex}`, ranges });
+      roughAnnotations.push({ id, kind, color: `#${hex}`, ranges });
       continue;
     }
 
@@ -127,10 +127,8 @@ export function renderHighlights(annotations: Annotation[], { opacity, rough }: 
     highlight.add(range);
   }
 
-  if (rough) {
-    if (roughHighlights.length) removeRoughHighlights = drawRoughHighlights(roughHighlights, opacity, rough);
-    return;
-  }
+  if (roughAnnotations.length) removeRoughAnnotations = drawRoughAnnotations(roughAnnotations, opacity, rough);
+  if (!byColor.size) return;
 
   if (!highlightStyles) {
     highlightStyles = new CSSStyleSheet();

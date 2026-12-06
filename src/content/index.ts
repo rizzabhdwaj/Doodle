@@ -1,6 +1,7 @@
 import { DOODLE_VIEW_KEY, getDoodleView, getHighlightAppearance } from "../shared/settings";
 import { pageKey, workspaceRequest } from "../shared/storage";
-import { renderHighlights, selectorFromRange } from "./highlighter";
+import type { AnnotationKind } from "../shared/types";
+import { renderTextAnnotations, selectorFromRange } from "./highlighter";
 import { createPen } from "./pen";
 
 let renderVersion = 0;
@@ -15,14 +16,14 @@ async function render(): Promise<void> {
   pen.update(url, doodle, view);
   const annotations = view ? doodle?.annotations ?? [] : [];
   const appearance = annotations.length ? await getHighlightAppearance() : { opacity: 0 };
-  if (version === renderVersion && pageKey(url) === pageKey(location.href)) renderHighlights(annotations, appearance);
+  if (version === renderVersion && pageKey(url) === pageKey(location.href)) renderTextAnnotations(annotations, appearance);
 }
 
 function refresh(): void {
-  void render().catch((error) => console.error("Doodle could not restore highlights", error));
+  void render().catch((error) => console.error("Doodle could not restore annotations", error));
 }
 
-async function createHighlight(): Promise<void> {
+async function annotateSelection(kind: AnnotationKind): Promise<void> {
   if (pen.isActive()) return;
   // A right-click does not create a new selection. It leaves the user's
   // existing selection in the page, so this is the source of truth.
@@ -32,13 +33,14 @@ async function createHighlight(): Promise<void> {
   const selector = selectorFromRange(selection.getRangeAt(0));
   if (!selector) return;
   selection.removeAllRanges();
-  await workspaceRequest(location.href, { kind: "highlight", selector });
+  await workspaceRequest(location.href, { kind, selector });
 }
 
 chrome.runtime.onMessage.addListener(
   (message: { type: string }, _sender, sendResponse) => {
     const action = message?.type === "DOODLE_TOGGLE_PEN" ? pen.toggle :
-      message?.type === "DOODLE_HIGHLIGHT_SELECTION" ? createHighlight : undefined;
+      message?.type === "DOODLE_HIGHLIGHT_SELECTION" ? () => annotateSelection("highlight") :
+      message?.type === "DOODLE_UNDERLINE_SELECTION" ? () => annotateSelection("underline") : undefined;
     if (!action) return;
     void action().then(() => sendResponse({ ok: true }), (error) => {
       console.error("Doodle could not complete the action", error);
@@ -55,7 +57,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 refresh();
 
-// Double-click remains a quick shortcut for the context menu action.
+// Double-click remains a quick shortcut for highlighting.
 document.addEventListener("dblclick", () => {
-  void createHighlight().catch((error) => console.error("Doodle could not save the highlight", error));
+  void annotateSelection("highlight").catch((error) => console.error("Doodle could not save the highlight", error));
 });

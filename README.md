@@ -7,7 +7,9 @@ locally. The main workflow is:
 
 1. Select text on a webpage.
 2. Right-click the selection.
-3. Choose **Doodle > Highlight**.
+3. Choose **Doodle > Highlight** or **Doodle > Underline**. Underlines use
+   Rough.js to draw a hand-drawn line beneath the selection. They use the highlight
+   color and add 0.2 to the configured opacity, capped at 0.5. An opacity of 0 hides both.
 
 The menu is only shown for a text selection. You can also double-click a word
 to highlight it. Click the Doodle toolbar icon to choose the color for new
@@ -21,7 +23,7 @@ on all pages without deleting them. Both settings are remembered.
 - Use **Rename** and **Delete** to manage each Doodle. Deleting a Doodle that
   contains annotations requires confirmation. If you delete the active Doodle,
   the next one in the list becomes active, or the previous one when there is no next one.
-- **Clear active Doodle’s highlights** keeps the Doodle and clears just its annotations.
+- **Clear highlights and underlines** clears text annotations in the active Doodle.
 - Doodles and the active layer are stored locally by URL, shared by tabs showing
   that URL, and restored on reload. Updates from multiple tabs are applied in
   the order the background receives them. Existing highlights upgrade into an
@@ -137,12 +139,11 @@ synchronization, then refresh a tab and confirm that the active Doodle is restor
 ## How The Right-Click Feature Works
 
 `src/background/index.ts` creates a parent menu named `Doodle`. Its `Pen` entry
-is available without a selection, while `Highlight` requires selected text.
-When `Highlight` is clicked, the background script
-sends `DOODLE_HIGHLIGHT_SELECTION` to the page's content script.
+is available without a selection, while `Highlight` and `Underline` require
+selected text. The background script forwards the chosen command to the page's
+content script.
 
-`src/content/index.ts` receives that message and calls `createHighlight()`. That
-function exits for an empty selection. For valid selected text, it sends the
+`src/content/index.ts` exits for an empty selection. For valid selected text, it sends the
 selector to the background, which saves it to the active Doodle. Storage changes
 trigger rendering of the active layer in every open tab for that page.
 

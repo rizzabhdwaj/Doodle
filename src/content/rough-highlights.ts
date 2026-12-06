@@ -1,8 +1,10 @@
 import rough from "roughjs";
 import type { RoughOptions } from "../shared/settings";
+import type { AnnotationKind } from "../shared/types";
 
-export interface RoughHighlight {
+export interface RoughTextAnnotation {
   id: string;
+  kind: AnnotationKind;
   color: string;
   ranges: Range[];
 }
@@ -14,7 +16,7 @@ interface Rect {
   bottom: number;
 }
 
-function visibleRects(range: Range): Rect[] {
+function visibleRects(range: Range, underline: boolean): Rect[] {
   const clip = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
   for (let el = range.startContainer.parentElement; el && el !== document.body; el = el.parentElement) {
     const { overflowX, overflowY } = getComputedStyle(el);
@@ -30,7 +32,9 @@ function visibleRects(range: Range): Rect[] {
     }
   }
 
-  return Array.from(range.getClientRects(), (box) => ({
+  return Array.from(range.getClientRects()).filter((box) =>
+    !underline || (box.bottom - 1 >= clip.top && box.bottom <= clip.bottom)
+  ).map((box) => ({
     left: Math.max(clip.left, box.left),
     top: Math.max(clip.top, box.top),
     right: Math.min(clip.right, box.right),
@@ -38,8 +42,8 @@ function visibleRects(range: Range): Rect[] {
   })).filter((box) => box.right > box.left && box.bottom > box.top);
 }
 
-function joinLineRects(ranges: Range[]): Rect[] {
-  const rects = ranges.flatMap(visibleRects).sort((a, b) => a.top - b.top || a.left - b.left);
+function joinLineRects(ranges: Range[], underline: boolean): Rect[] {
+  const rects = ranges.flatMap((range) => visibleRects(range, underline)).sort((a, b) => a.top - b.top || a.left - b.left);
   const lines: Rect[] = [];
   for (const rect of rects) {
     const last = lines[lines.length - 1];
@@ -73,26 +77,31 @@ function tintOutline(color: string, tone: number): string {
   return `#${channels.join("")}`;
 }
 
-export function drawRoughHighlights(highlights: RoughHighlight[], opacity: number, options: RoughOptions): () => void {
+export function drawRoughAnnotations(annotations: RoughTextAnnotation[], opacity: number, options?: RoughOptions): () => void {
   const host = document.createElement("doodle-rough-highlights");
   host.setAttribute("aria-hidden", "true");
   Object.assign(host.style, {
     all: "initial", position: "fixed", inset: "0", display: "block", overflow: "hidden",
-    pointerEvents: "none", zIndex: "2147483646", opacity: String(opacity)
+    pointerEvents: "none", zIndex: "2147483646"
   });
 
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("width", "100%");
   svg.setAttribute("height", "100%");
   svg.style.display = "block";
+  const highlights = document.createElementNS(svg.namespaceURI, "g");
+  highlights.setAttribute("opacity", String(opacity));
+  const underlines = document.createElementNS(svg.namespaceURI, "g");
+  underlines.setAttribute("opacity", String(Math.min(opacity + 0.2, 0.5)));
+  svg.append(highlights, underlines);
   host.attachShadow({ mode: "open" }).append(svg);
   document.documentElement.append(host);
 
   const painter = rough.svg(svg);
-  const { paddingX, paddingY, outlineTone, ...sketch } = options;
-  const strokes = highlights.map((highlight) => ({
-    ...highlight,
-    stroke: sketch.strokeWidth === 0 ? "none" : tintOutline(highlight.color, outlineTone)
+  const { paddingX = 0, paddingY = 0, outlineTone = 0, ...sketch } = options ?? {};
+  const strokes = annotations.map((annotation) => ({
+    ...annotation,
+    stroke: options?.strokeWidth === 0 ? "none" : tintOutline(annotation.color, outlineTone)
   }));
   let frame: number | undefined;
   function paint(): void {
@@ -102,18 +111,29 @@ export function drawRoughHighlights(highlights: RoughHighlight[], opacity: numbe
     const [r, g, b] = foreground ?? [0, 0, 0];
     host.style.mixBlendMode = r * 0.2126 + g * 0.7152 + b * 0.0722 > 128 ? "screen" : "multiply";
 
-    const paths = document.createDocumentFragment();
-    for (const { id, color, ranges, stroke } of strokes) {
+    const highlightPaths = document.createDocumentFragment();
+    const underlinePaths = document.createDocumentFragment();
+    for (const { id, kind, color, ranges, stroke } of strokes) {
       const seed = seedFor(id);
-      for (const rect of joinLineRects(ranges)) {
-        paths.append(painter.rectangle(
+      for (const rect of joinLineRects(ranges, kind === "underline")) {
+        if (kind === "underline") {
+          const y = rect.bottom - 1;
+          const line = painter.line(rect.left, y, rect.right, y, {
+            stroke: color, strokeWidth: 2.2, roughness: 0.65, bowing: 0.5, disableMultiStroke: true, seed
+          });
+          line.querySelector("path")?.setAttribute("stroke-linecap", "round");
+          underlinePaths.append(line);
+          continue;
+        }
+        highlightPaths.append(painter.rectangle(
           rect.left - paddingX, rect.top - paddingY,
           rect.right - rect.left + paddingX * 2, rect.bottom - rect.top + paddingY * 2,
           { ...sketch, fill: color, stroke, seed }
         ));
       }
     }
-    svg.replaceChildren(paths);
+    highlights.replaceChildren(highlightPaths);
+    underlines.replaceChildren(underlinePaths);
   }
 
   function schedulePaint(): void {

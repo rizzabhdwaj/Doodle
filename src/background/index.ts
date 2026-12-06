@@ -4,6 +4,7 @@ import type { WorkspaceAction, WorkspaceResponse } from "../shared/types";
 
 const MENU_ID = "doodle";
 const HIGHLIGHT_MENU_ID = "doodle-highlight";
+const UNDERLINE_MENU_ID = "doodle-underline";
 const PEN_MENU_ID = "doodle-pen";
 
 function createContextMenus(): void {
@@ -25,6 +26,13 @@ function createContextMenus(): void {
     });
 
     chrome.contextMenus.create({
+      id: UNDERLINE_MENU_ID,
+      parentId: MENU_ID,
+      title: "Underline",
+      contexts: ["selection"]
+    });
+
+    chrome.contextMenus.create({
       id: PEN_MENU_ID,
       parentId: MENU_ID,
       title: "Pen",
@@ -42,10 +50,11 @@ createContextMenus();
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab?.id === undefined) return;
   const type = info.menuItemId === HIGHLIGHT_MENU_ID ? "DOODLE_HIGHLIGHT_SELECTION" :
+    info.menuItemId === UNDERLINE_MENU_ID ? "DOODLE_UNDERLINE_SELECTION" :
     info.menuItemId === PEN_MENU_ID ? "DOODLE_TOGGLE_PEN" : undefined;
   if (!type) return;
 
-  // The content script owns the current selection and the highlight logic.
+  // The content script owns the current selection and pen mode.
   void chrome.tabs.sendMessage(tab.id, { type }, { frameId: 0 }).catch(() => {
     // Browser-internal pages or tabs loaded before the extension may not have a listener.
   });

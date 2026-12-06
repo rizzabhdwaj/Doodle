@@ -75,11 +75,12 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
       case "create":
         addDoodle();
         break;
-      case "highlight": {
+      case "highlight":
+      case "underline": {
         const color = await getColor();
         const target = state.doodles.find(({ id }) => id === state.activeId) ?? addDoodle();
         target.annotations.push({
-          id: crypto.randomUUID(), kind: "highlight", selector: action.selector, color, createdAt: now
+          id: crypto.randomUUID(), kind: action.kind, selector: action.selector, color, createdAt: now
         });
         target.modifiedAt = now;
         dirty = true;
