@@ -1,46 +1,16 @@
 export interface MarkRect { left: number; top: number; right: number; bottom: number }
 interface Viewport { left: number; top: number; width: number; height: number }
 
-export const bookmarkSize = { width: 16, height: 18 };
+export const bookmarkSize = { width: 12, height: 14 };
 
 export function intersects(a: MarkRect, b: MarkRect): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
-export function bookmarkPosition(anchor: MarkRect, viewport: Viewport, rtl: boolean, blocked: (box: MarkRect) => boolean) {
+export function bookmarkPosition(lastRect: MarkRect): MarkRect {
   const { width, height } = bookmarkSize;
-  const end = rtl ? anchor.left : anchor.right;
-  const left = Math.round(end + (rtl ? -width - 2 : 2));
-  const top = Math.round(anchor.top - height * 0.65);
-  const edge = viewport.left + viewport.width;
-  const bottom = viewport.top + viewport.height;
-  const checked = new Set<string>();
-
-  function fit(x: number, y: number, margin = false) {
-    const box = { left: x, top: y, right: x + width, bottom: y + height };
-    if (x < viewport.left || box.right > edge || y < viewport.top || box.bottom > bottom) return;
-    const key = `${x}:${y}`;
-    if (checked.has(key)) return;
-    checked.add(key);
-    if (!blocked(box)) return { box, margin };
-  }
-
-  for (const dy of [0, -8, 8, -16, 16, -24, 24, 32, -32]) {
-    for (const dx of [0, 8, -8, 16, -16, 24, -24, 32, -32]) {
-      const found = fit(left + (rtl ? -dx : dx), top + dy);
-      if (found) return found;
-    }
-  }
-
-  // Try the closest viewport gutter first, with a small inset for the hit area.
-  const gutters = [Math.ceil(viewport.left) + 2, Math.floor(edge) - width - 2]
-    .sort((a, b) => Math.abs(a + width / 2 - end) - Math.abs(b + width / 2 - end));
-  for (const dy of [0, -8, 8, -16, 16, -24, 24, -40, 40, -56, 56]) {
-    for (const x of gutters) {
-      const found = fit(x, Math.round(anchor.top) + dy, true);
-      if (found) return found;
-    }
-  }
+  const top = lastRect.top - height / 2;
+  return { left: lastRect.right - width, top, right: lastRect.right, bottom: top + height };
 }
 
 export function notePosition(
