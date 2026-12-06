@@ -16,10 +16,12 @@ for the current page.
 
 ## Customize the highlight colors
 
-Edit [`config/highlight-colors.json`](config/highlight-colors.json) to add, rename,
-reorder, or remove dropdown options. Each entry has a `label` and a six-digit hex
+Edit the `colors` list in [`config/highlight-colors.json`](config/highlight-colors.json)
+to add, rename, reorder, or remove dropdown options. Each entry has a `label` and a six-digit hex
 `value`, for example `{ "label": "Butter", "value": "#F4D35E" }`. Keep at least
 one entry: the first color is the default when no saved choice is available.
+Set `opacity` from `0` (invisible) to `1` (solid). The default config uses `0.65`,
+and the setting applies to both saved and new highlights.
 Rebuild the extension, reload it in the browser, and refresh any open test pages.
 
 ## Project Map

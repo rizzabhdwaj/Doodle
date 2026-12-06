@@ -78,10 +78,10 @@ function findQuote(text: string, selector: TextQuoteSelector): number {
   return -1;
 }
 
-export function renderHighlights(annotations: Annotation[]): void {
+export function renderHighlights(annotations: Annotation[], opacity: number): void {
   for (const name of renderedNames) CSS.highlights.delete(name);
   renderedNames.clear();
-  if (annotations.length === 0) return;
+  if (annotations.length === 0 || opacity === 0) return;
 
   const { text, spans } = indexText();
   const byColor = new Map<string, Highlight>();
@@ -114,7 +114,8 @@ export function renderHighlights(annotations: Annotation[]): void {
   const rules: string[] = [];
   for (const [hex, highlight] of byColor) {
     const name = `doodle-highlight-${hex}`;
-    rules.push(`::highlight(${name}) { background-color: #${hex}; color: #000; }`);
+    const rgb = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+    rules.push(`::highlight(${name}) { background-color: rgb(${rgb.join(" ")} / ${opacity}); }`);
     CSS.highlights.set(name, highlight);
     renderedNames.add(name);
   }

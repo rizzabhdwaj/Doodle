@@ -1,13 +1,16 @@
-[
-  { "label": "Butter", "value": "#F4D35E" },
-  { "label": "Peach", "value": "#F4A261" },
-  { "label": "Blush", "value": "#E98BA8" },
-  { "label": "Lavender", "value": "#B5A0E8" },
-  { "label": "Sky", "value": "#82C4E8" },
-  { "label": "Mint", "value": "#83C9A1" },
-  { "label": "Coral", "value": "#ED8078" },
-  { "label": "Yellow", "value": "#FFCC00" },
-  { "label": "Green", "value": "#A8E6A3" },
-  { "label": "Blue", "value": "#9DD9FF" },
-  { "label": "Pink", "value": "#FFB3D9" }
-]
+{
+  "opacity": 0.40,
+  "colors": [
+    { "label": "Butter", "value": "#F4D35E" },
+    { "label": "Peach", "value": "#F4A261" },
+    { "label": "Blush", "value": "#E98BA8" },
+    { "label": "Lavender", "value": "#B5A0E8" },
+    { "label": "Sky", "value": "#82C4E8" },
+    { "label": "Mint", "value": "#83C9A1" },
+    { "label": "Coral", "value": "#ED8078" },
+    { "label": "Yellow", "value": "#FFCC00" },
+    { "label": "Green", "value": "#A8E6A3" },
+    { "label": "Blue", "value": "#9DD9FF" },
+    { "label": "Pink", "value": "#FFB3D9" }
+  ]
+}
