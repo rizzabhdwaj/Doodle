@@ -65,7 +65,7 @@ function joinLineRects(ranges: Range[], underline: boolean): Rect[] {
   return lines;
 }
 
-function seedFor(id: string): number {
+export function seedFor(id: string): number {
   let hash = 1;
   for (const char of id) hash = Math.imul(hash, 31) + char.charCodeAt(0);
   return (hash & 0x7fffffff) || 1;

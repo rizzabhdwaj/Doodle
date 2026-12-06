@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { notePosition } from "../src/content/mark-position.ts";
+import { bookmarkPosition, intersects, notePosition } from "../src/content/mark-position.ts";
 import { createWorkspaceStore } from "../src/shared/storage.ts";
 
 const url = "https://example.test/notebook";
@@ -47,4 +47,23 @@ test("the note positions below its bookmark when possible and flips and clamps n
   assert.deepEqual(notePosition({ left: 302, top: 201, bottom: 219 }, viewport, 200, 60), { left: 112, top: 135 });
   assert.deepEqual(notePosition({ left: 34, top: 54, bottom: 72 }, { left: 30, top: 50, width: 120, height: 105 }, 100, 85),
     { left: 38, top: 58 });
+});
+
+test("a dense wrap moves the bookmark into a gutter without covering text or a link", () => {
+  const viewport = { left: 0, top: 0, width: 200, height: 150 };
+  const text = { left: 26, top: 0, right: 174, bottom: 150 };
+  const link = { left: 176, top: 0, right: 200, bottom: 150 };
+  const selection = { left: 40, top: 70, right: 158, bottom: 84 };
+  const blocked = (box) => [text, link].some((rect) => intersects(box, rect));
+  const placement = bookmarkPosition(selection, viewport, false, blocked);
+  assert.ok(placement?.margin);
+  assert.equal(blocked(placement.box), false);
+  assert.equal(bookmarkPosition(selection, viewport, false, () => true), undefined);
+});
+
+test("a note chooses available space away from the marked passage", () => {
+  const viewport = { left: 0, top: 0, width: 300, height: 220 };
+  const passage = [{ left: 40, top: 90, right: 260, bottom: 150 }];
+  const result = notePosition({ left: 100, top: 70, bottom: 88 }, viewport, 180, 58, passage);
+  assert.ok(result.top + 58 <= passage[0].top);
 });

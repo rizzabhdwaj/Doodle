@@ -6,7 +6,7 @@ const renderedNames = new Set<string>();
 let highlightStyles: CSSStyleSheet | undefined;
 let removeRoughAnnotations: (() => void)[] = [];
 
-export interface AnchoredMark { mark: MarkAnnotation; range: Range }
+export interface AnchoredMark { mark: MarkAnnotation; range: Range; passage: Range }
 
 function indexText() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
@@ -120,7 +120,10 @@ export function renderTextAnnotations(annotations: Annotation[], appearance: Hig
       const range = document.createRange();
       range.setStart(last.node, Math.max(0, start - last.start));
       range.setEnd(last.node, end - last.start);
-      marks.push({ mark: annotation, range });
+      const first = spans[firstIndex];
+      const passage = range.cloneRange();
+      passage.setStart(first.node, start - first.start);
+      marks.push({ mark: annotation, range, passage });
     }
     if (!opacity) continue;
     if (rough || kind === "underline") {
