@@ -1,5 +1,4 @@
 import rough from "roughjs";
-import { getPenSettings } from "../shared/settings";
 import { pageKey, workspaceRequest } from "../shared/storage";
 import type { Doodle, PenAnchor, PenPoint, PenStroke, PenStyle, WorkspaceAction } from "../shared/types";
 import { eraserHits, penPath } from "./pen-geometry";
@@ -9,24 +8,21 @@ const svgNS = "http://www.w3.org/2000/svg";
 type Draft = Omit<PenStroke, "doodleId" | "createdAt">;
 type Capture = { anchor: PenAnchor; element: Element; origin: PenPoint };
 type Gesture = { pointer: number; url: string; id: string | null; last: PenPoint } &
-  ({ draft: Draft; capture?: Capture } | { erased: Set<string> });
+  ({ draft: Draft; capture?: Capture } | { erased: Set<string>; annotations: Set<string> });
 
 const anchorKey = ({ selector, tag, fingerprint }: PenAnchor) => JSON.stringify([selector, tag, fingerprint]);
 
-export function createPen(refresh: () => Promise<void>) {
+export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint, to: PenPoint) => string[], report: (error: unknown) => void) {
   let url: string | undefined;
   let doodle: Doodle | undefined;
   let view = true;
   let active = false;
-  let activating = false;
-  let toggleVersion = 0;
   let saving = false;
   let erasing = false;
   let gesture: Gesture | undefined;
   let frame: number | undefined;
   let style: PenStyle | undefined;
   let color = "";
-  let width = 2.5;
   let overlay: ReturnType<typeof mount> | undefined;
   let lastStrokes: PenStroke[] | undefined;
   const elements = new Map<string, SVGGElement>();
@@ -37,7 +33,7 @@ export function createPen(refresh: () => Promise<void>) {
 
   function mount() {
     const host = document.createElement("doodle-pen-layer");
-    Object.assign(host.style, { all: "initial", position: "fixed", inset: "0", pointerEvents: "none", zIndex: "2147483647" });
+    Object.assign(host.style, { all: "initial", position: "fixed", inset: "0", pointerEvents: "none", zIndex: "2147483646" });
     const root = host.attachShadow({ mode: "open" });
     const css = new CSSStyleSheet();
     css.replaceSync(`
@@ -45,16 +41,7 @@ export function createPen(refresh: () => Promise<void>) {
       path { stroke-linecap: round; stroke-linejoin: round }
       .surface { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; user-select: none; touch-action: pan-x pan-y pinch-zoom }
       .surface.eraser { cursor: cell }
-      .toolbar { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 28px); box-sizing: border-box; pointer-events: auto; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 6px; color-scheme: light dark;
-        color: #302820; background: #fffaef; border: 1px solid #938272; border-radius: 12px 7px 10px 6px / 6px 10px 6px 10px; box-shadow: 0 2px 7px #0003; font: 12px system-ui, sans-serif }
-      @media (prefers-color-scheme: dark) { .toolbar { color: #f8eee1; background: #302820; border-color: #ae9985 } }
-      button, select { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px 4px 6px 4px; padding: 3px 5px; cursor: pointer }
-      button[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: 1px }
-      button:disabled { opacity: .45; cursor: default }
-      .palette { display: flex; gap: 5px; padding: 2px }
-      .swatch { width: 17px; height: 17px; padding: 0; border-radius: 6px 4px 7px 4px }
       [hidden] { display: none !important }
-      @media (prefers-reduced-motion: no-preference) { button { transition: opacity 120ms ease } }
     `);
     root.adoptedStyleSheets = [css];
     const svg = document.createElementNS(svgNS, "svg");
@@ -78,111 +65,19 @@ export function createPen(refresh: () => Promise<void>) {
       event.preventDefault();
       event.stopPropagation();
     });
-    const toolbar = document.createElement("div");
-    toolbar.className = "toolbar";
-    toolbar.setAttribute("role", "group");
-    toolbar.setAttribute("aria-label", "Doodle pen tools");
-    toolbar.hidden = true;
-    root.append(svg, surface, toolbar);
+    root.append(svg, surface);
     document.documentElement.append(host);
-    window.addEventListener("scroll", schedule, { capture: true, passive: true });
-    window.addEventListener("resize", schedule);
-    return { host, group, saved, preview, surface, toolbar, painter: rough.svg(svg) };
-  }
-
-  function schedule(): void {
-    if (overlay) frame ??= requestAnimationFrame(paint);
-  }
-
-  function watchAnchors(): void {
-    if (stopWatching || !anchors.size) return;
-    const resize = new ResizeObserver(schedule);
-    const mutations = new MutationObserver((records) => {
+    const layout = watchLayout((records) => {
       // The overlays live outside body and are not observed.
       if (records.some(({ type, attributeName }) => type !== "attributes" ||
         attributeName === "id" || attributeName === "src" || attributeName === "alt") ||
         [...anchors.values()].some(({ element }) => !element?.isConnected)) anchorsDirty = true;
-      schedule();
+      return () => paint();
     });
-    mutations.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
-      attributeFilter: ["class", "style", "id", "hidden", "open", "aria-expanded", "src", "alt"] });
-    mutations.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "dir"] });
-    document.addEventListener("load", schedule, true);
-    document.addEventListener("transitionend", schedule, true);
-    document.addEventListener("animationend", schedule, true);
-    document.addEventListener("toggle", schedule, true);
-    document.addEventListener("change", schedule, true);
-    document.fonts.addEventListener("loadingdone", schedule);
-    window.visualViewport?.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("scroll", schedule);
-    watchSizes = (nodes) => {
-      resize.disconnect();
-      resize.observe(document.body);
-      resize.observe(document.documentElement);
-      const seen = new Set<Element>();
-      for (const element of nodes) {
-        // Ancestors and nearby preceding boxes can shift the anchor without resizing it.
-        for (let node: Element | null = element; node && node !== document.body; node = node.parentElement) {
-          seen.add(node);
-          if (node.previousElementSibling) seen.add(node.previousElementSibling);
-        }
-      }
-      for (const node of seen) resize.observe(node);
-    };
-    stopWatching = () => {
-      resize.disconnect();
-      mutations.disconnect();
-      document.removeEventListener("load", schedule, true);
-      document.removeEventListener("transitionend", schedule, true);
-      document.removeEventListener("animationend", schedule, true);
-      document.removeEventListener("toggle", schedule, true);
-      document.removeEventListener("change", schedule, true);
-      document.fonts.removeEventListener("loadingdone", schedule);
-      window.visualViewport?.removeEventListener("resize", schedule);
-      window.visualViewport?.removeEventListener("scroll", schedule);
-      watchSizes = undefined;
-      stopWatching = undefined;
-    };
-  }
-
-  let watchSizes: ((nodes: Element[]) => void) | undefined;
-
-  function positionInk(): void {
-    if (anchorsDirty) {
-      anchorsDirty = false;
-      const observed: Element[] = [];
-      const resolved = new Set<string>();
-      for (const stroke of lastStrokes ?? []) {
-        if (!stroke.anchored) continue;
-        const key = anchorKey(stroke.anchored.anchor);
-        const entry = anchors.get(key);
-        if (!entry || resolved.has(key)) continue;
-        resolved.add(key);
-        entry.element = resolvePenAnchor(stroke.anchored.anchor, entry.element);
-        if (entry.element) observed.push(entry.element);
-      }
-      watchSizes?.(observed);
-    }
-    for (const entry of anchors.values()) {
-      const rect = entry.element && anchorRect(entry.element);
-      entry.origin = rect ? { x: rect.left + window.scrollX, y: rect.top + window.scrollY } : undefined;
-    }
-    for (const stroke of lastStrokes ?? []) {
-      if (!stroke.anchored) continue;
-      const element = elements.get(stroke.id);
-      const origin = anchors.get(anchorKey(stroke.anchored.anchor))?.origin;
-      if (!element) continue;
-      if (origin) {
-        const transform = `translate(${origin.x} ${origin.y})`;
-        if (element.getAttribute("transform") !== transform) element.setAttribute("transform", transform);
-      }
-      // Keep unresolved drawings in storage without displaying them over unrelated content.
-      element.style.visibility = origin ? "" : "hidden";
-    }
+    return { host, group, saved, preview, surface, layout, painter: rough.svg(svg) };
   }
 
   function paint(): void {
-    frame = undefined;
     if (!overlay) return;
     overlay.group.setAttribute("transform", `translate(${-window.scrollX} ${-window.scrollY})`);
     positionInk();
@@ -196,7 +91,6 @@ export function createPen(refresh: () => Promise<void>) {
       overlay.preview.removeAttribute("d");
     }
   }
-
   function render(): void {
     const strokes = view || active ? doodle?.strokes : undefined;
     if (!active && !strokes?.length) {
@@ -242,13 +136,7 @@ export function createPen(refresh: () => Promise<void>) {
       else stopWatching?.();
     }
     overlay.surface.hidden = !active;
-    overlay.toolbar.hidden = !active;
     overlay.surface.classList.toggle("eraser", erasing);
-    const history = doodle?.penHistory;
-    const undo = overlay.toolbar.querySelector<HTMLButtonElement>("[data-action=undo]");
-    const redo = overlay.toolbar.querySelector<HTMLButtonElement>("[data-action=redo]");
-    if (undo) undo.disabled = saving || !history?.undo.length;
-    if (redo) redo.disabled = saving || !history?.redo.length;
     schedule();
   }
 
@@ -277,6 +165,7 @@ export function createPen(refresh: () => Promise<void>) {
       gesture.draft.points.push(next);
       schedule();
     } else {
+      for (const id of hitText(gesture.last, next)) gesture.annotations.add(id);
       for (const stroke of doodle?.strokes ?? []) {
         const origin = stroke.anchored ? anchors.get(anchorKey(stroke.anchored.anchor))?.origin : undefined;
         if (stroke.anchored && !origin) continue;
@@ -318,9 +207,9 @@ export function createPen(refresh: () => Promise<void>) {
     const last = point(event);
     const base = { pointer: event.pointerId, url, id: doodle?.id ?? null, last };
     if (erasing) positionInk();
-    gesture = erasing ? { ...base, erased: new Set() } : { ...base, capture: captureAnchor(event, last), draft: {
+    gesture = erasing ? { ...base, erased: new Set(), annotations: new Set() } : { ...base, capture: captureAnchor(event, last), draft: {
       ...style, id: crypto.randomUUID(), seed: (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1,
-      points: [last], color, strokeWidth: width
+      points: [last], color
     } };
     sample(last);
     schedule();
@@ -348,22 +237,19 @@ export function createPen(refresh: () => Promise<void>) {
         recent = { capture: completed.capture, at: performance.now(), points };
       } else recent = undefined;
       void commit(completed.url, { kind: "pen-draw", id: completed.id, stroke: completed.draft });
-    } else if (completed.id && completed.erased.size) {
-      void commit(completed.url, { kind: "pen-erase", id: completed.id, strokeIds: [...completed.erased] });
+    } else if (completed.id && (completed.erased.size || completed.annotations.size)) {
+      void commit(completed.url, { kind: "pen-erase", id: completed.id, strokeIds: [...completed.erased], annotationIds: [...completed.annotations] });
     } else cancelGesture();
   }
 
   async function commit(target: string, action: WorkspaceAction): Promise<void> {
     if (saving) return;
     saving = true;
-    const status = overlay?.toolbar.querySelector("[role=status]");
-    if (status) status.textContent = "";
     try {
       await workspaceRequest(target, action);
       await refresh();
     } catch (error) {
-      console.error("Doodle pen could not save the change", error);
-      if (status) status.textContent = "Could not save pen change.";
+      report(error);
     } finally {
       saving = false;
       cancelGesture();
@@ -371,104 +257,21 @@ export function createPen(refresh: () => Promise<void>) {
     }
   }
 
-  function exit(): void {
-    ++toggleVersion;
-    activating = false;
-    window.removeEventListener("keydown", escape, true);
-    if (!active) return;
-    active = false;
-    recent = undefined;
-    cancelGesture();
-    render();
-  }
-
-  function escape(event: KeyboardEvent): void {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    exit();
-  }
-
-  async function toggle(): Promise<void> {
-    if (active || activating) { exit(); return; }
-    activating = true;
-    window.addEventListener("keydown", escape, true);
-    const version = ++toggleVersion;
-    let settings: Awaited<ReturnType<typeof getPenSettings>>;
-    try {
-      settings = await getPenSettings();
-      if (version !== toggleVersion) return;
-      await refresh();
-    } catch (error) {
-      if (version === toggleVersion) exit();
-      throw error;
-    }
-    if (version !== toggleVersion) return;
-    activating = false;
-    const { colors, pen } = settings;
-    style = pen;
-    width = pen.strokeWidth;
-    color = colors[0].value;
-    erasing = false;
-    active = true;
-    render();
-    const toolbar = overlay!.toolbar;
-    toolbar.replaceChildren();
-
-    function button(label: string, text: string, click: () => void): HTMLButtonElement {
-      const element = document.createElement("button");
-      element.type = "button";
-      element.title = label;
-      element.setAttribute("aria-label", label);
-      element.textContent = text;
-      element.addEventListener("click", click);
-      return element;
-    }
-    const palette = document.createElement("div");
-    palette.className = "palette";
-    const swatches = colors.map(({ label, value }, index) => {
-      const swatch = button(label, "", () => {
-        color = value;
-        erasing = false;
-        eraser.setAttribute("aria-pressed", "false");
-        for (const item of swatches) item.setAttribute("aria-pressed", String(item === swatch));
-        render();
-      });
-      swatch.className = "swatch";
-      swatch.style.backgroundColor = value;
-      swatch.setAttribute("aria-pressed", String(index === 0));
-      return swatch;
-    });
-    palette.append(...swatches);
-    const size = document.createElement("select");
-    size.setAttribute("aria-label", "Pen thickness");
-    for (const n of [...new Set([1.5, pen.strokeWidth, 4, 7])].sort((a, b) => a - b)) {
-      size.add(new Option(`${n} px`, String(n)));
-    }
-    size.value = String(width);
-    size.addEventListener("change", () => { width = Number(size.value); });
-    const eraser = button("Eraser", "Eraser", () => {
-      erasing = !erasing;
-      eraser.setAttribute("aria-pressed", String(erasing));
-      render();
-    });
-    eraser.setAttribute("aria-pressed", "false");
-    function historyAction(kind: "pen-undo" | "pen-redo"): void {
-      if (url && doodle && !gesture && pageKey(url) === pageKey(location.href)) void commit(url, { kind, id: doodle.id });
-    }
-    const undo = button("Undo", "↶", () => historyAction("pen-undo"));
-    undo.dataset.action = "undo";
-    const redo = button("Redo", "↷", () => historyAction("pen-redo"));
-    redo.dataset.action = "redo";
-    const status = document.createElement("span");
-    status.setAttribute("role", "status");
-    toolbar.append(palette, size, eraser, undo, redo, button("Exit pen mode", "×", exit), status);
-    render();
-  }
-
   return {
-    toggle,
-    isActive: () => active,
+    setTool(mode: "pen" | "eraser" | null, settings?: PenStyle, ink?: string) {
+      if (active !== !!mode || erasing !== (mode === "eraser")) {
+        cancelGesture();
+        recent = undefined;
+      }
+      active = !!mode;
+      erasing = mode === "eraser";
+      style = settings;
+      if (ink) color = ink;
+      render();
+    },
+    history(kind: "pen-undo" | "pen-redo") {
+      if (url && doodle && !gesture && pageKey(url) === pageKey(location.href)) return commit(url, { kind, id: doodle.id });
+    },
     update(pageUrl: string, workspace: Doodle | undefined, visible: boolean) {
       const pageChanged = url && pageKey(url) !== pageKey(pageUrl);
       if (doodle?.id !== workspace?.id || pageChanged) {

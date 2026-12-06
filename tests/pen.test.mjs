@@ -72,7 +72,7 @@ test("workspace switches reject stale pen commits without affecting highlights o
   await request(url, { kind: "pen-undo", id: next.id });
   const reopened = active(await request(url, { kind: "switch", id: first.id }));
   assert.deepEqual(reopened.strokes.map(({ id }) => id), ["first"]);
-  assert.equal(reopened.penHistory.undo.length, 1);
+  assert.deepEqual(reopened.penHistory.undo.map(({ kind }) => kind), ["draw", "text"]);
   const cleared = active(await request(url, { kind: "clear", id: first.id }));
   assert.equal(cleared.annotations.length, 0);
   assert.equal(cleared.strokes.length, 1);

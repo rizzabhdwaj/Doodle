@@ -7,19 +7,19 @@
   Read. Think. Scribble. Remember.
 </p>
 
-Doodle is a small Manifest V3 extension that stores webpage text highlights
-locally. The main workflow is:
+Doodle is a Manifest V3 extension that stores webpage annotations locally.
+Open the floating toolbar from the extension popup, from **Doodle → Toggle
+annotation toolbar** in the right-click menu, or with **Alt+Shift+D**. The
+shortcut can be changed in your browser’s extension shortcut settings.
 
-1. Select text on a webpage.
-2. Right-click the selection.
-3. Choose **Doodle > Highlight** or **Doodle > Underline**. Underlines use
-   Rough.js to draw a hand-drawn line beneath the selection. They use the highlight
-   color and add 0.2 to the configured opacity, capped at 0.5. An opacity of 0 hides both.
+Choose Highlight, Underline, or Mark and select text, or choose Pen to draw.
+Use the toolbar to change color, erase individual annotations, or undo and redo.
+**Select**, **Esc**, and closing the toolbar restore normal browsing. If a Mark
+editor is open, **Esc** closes it first. Drag the dedicated handle to reposition
+the toolbar. The right-click annotation actions are still available.
 
-The menu is only shown for a text selection. You can also double-click a word
-to highlight it. Click the Doodle toolbar icon to choose the color for new
-highlights or toggle **Doodle View**. Turning the view off hides saved highlights
-on all pages without deleting them. Both settings are remembered.
+Underlines use Rough.js and add 0.2 to the configured opacity, capped at 0.5.
+The toolbar’s show/hide control changes Doodle View without deleting annotations.
 
 ## Doodles on a webpage
 
@@ -30,9 +30,7 @@ on all pages without deleting them. Both settings are remembered.
   the next one in the list becomes active, or the previous one when there is no next one.
 - To attach a note, select text and choose **Doodle → Mark**. The matching
   bookmark opens a plain-text note editor. Type to save automatically, then click
-  outside or press **Esc** to close it. Click the bookmark to reopen it. The
-  **Clear highlights, underlines, and Marks** button clears text annotations and
-  their notes in the active Doodle.
+  outside or press **Esc** to close it. Click the bookmark to reopen it.
 - Marks reuse existing highlight color on covered text. Select an entire
   highlight and choose **Doodle → Unhighlight** to remove the color and keep
   any attached Mark notes.
@@ -46,13 +44,13 @@ on all pages without deleting them. Both settings are remembered.
 ## Freehand pen
 
 Right-click the page and choose **Doodle → Pen**. Use the floating toolbar to pick
-a color and thickness or switch to the stroke eraser. An eraser drag is one
-undoable action, even if it touches several strokes. Press **Esc**, click **×**,
+a color and thickness or switch to the eraser. An eraser drag is one
+undoable action, even if it touches several annotations. Press **Esc**, click **×**,
 or choose **Pen** again to exit. Mouse and stylus draw; touch gestures and the
 scroll wheel still scroll the page.
 
 A completed stroke creates an **Untitled** Doodle if needed. Strokes and up to 20
-undoable pen actions are saved locally per Doodle. **Doodle View** hides drawings
+undoable annotation actions are saved locally per Doodle. **Doodle View** hides drawings
 when you're not editing them. The `pen` section of `config/highlight-colors.json`
 sets defaults for new strokes independently of the highlight appearance.
 
@@ -89,7 +87,8 @@ Rebuild the extension, reload it in the browser, and refresh any open test pages
   and renders the active workspace in response to storage changes.
 - `src/content/highlighter.ts`: finds saved text and selects the plain or rough renderer.
 - `src/content/rough-highlights.ts`: draws Rough.js SVG strokes over the saved text.
-- `src/content/pen.ts`: handles the pen overlay, toolbar, and pointer gestures.
+- `src/content/toolbar.ts`: mounts the floating controls and handles dragging.
+- `src/content/pen.ts`: handles the pen overlay and pointer gestures.
 - `src/shared/types.ts`: the TypeScript shape of annotations and page state.
 - `src/shared/storage.ts`: URL normalization, workspace requests, and serialized
   per-page operations, including migration from the original annotation lists.

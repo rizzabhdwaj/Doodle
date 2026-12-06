@@ -23,6 +23,33 @@ function memoryStore(initial) {
 
 const color = async () => "#F4D35E";
 
+test("toolbar actions share one history and stale selections cannot modify another Doodle", async () => {
+  const workspace = createWorkspaceStore(memoryStore(), color);
+  const first = active(await workspace(url, { ...highlight("passage"), expectedId: null, color: "#82C4E8" }));
+  const annotation = first.annotations[0];
+  assert.equal(annotation.color, "#82C4E8");
+  const ink = { id: "ink", points: [{ x: 15, y: 25 }], color: annotation.color, seed: 2,
+    strokeWidth: 2.5, opacity: .9, roughness: .5, bowing: .3, smoothing: true, disableMultiStroke: true };
+  await workspace(url, { kind: "pen-draw", id: first.id, stroke: ink });
+  const afterErase = active(await workspace(url, { kind: "pen-erase", id: first.id, strokeIds: [ink.id], annotationIds: [annotation.id] }));
+  assert.deepEqual(afterErase.annotations, []);
+  assert.deepEqual(afterErase.strokes, []);
+  const restored = active(await workspace(url, { kind: "pen-undo", id: first.id }));
+  assert.deepEqual(restored.annotations.map(({ id }) => id), [annotation.id]);
+  assert.deepEqual(restored.strokes.map(({ id }) => id), [ink.id]);
+  assert.deepEqual(active(await workspace(url, { kind: "pen-redo", id: first.id })).strokes, []);
+
+  const second = active(await workspace(url, create));
+  await assert.rejects(workspace(url, { ...highlight("stale"), expectedId: first.id }), /active Doodle changed/);
+  await assert.rejects(workspace(url, { kind: "pen-undo", id: first.id }), /active Doodle changed/);
+  const stillEmpty = active(await workspace(url, read));
+  assert.equal(stillEmpty.id, second.id);
+  assert.deepEqual(stillEmpty.annotations, []);
+  const back = active(await workspace(url, switchTo(first.id)));
+  assert.deepEqual(back.annotations, []);
+  assert.deepEqual(back.strokes, []);
+});
+
 test("first highlight creates a workspace; subsequent layers stay isolated and persist", async () => {
   const storage = memoryStore();
   const workspace = createWorkspaceStore(storage, color);

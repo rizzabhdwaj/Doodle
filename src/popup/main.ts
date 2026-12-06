@@ -1,13 +1,8 @@
-import {
-  DOODLE_VIEW_KEY, HIGHLIGHT_COLOR_KEY, getDoodleView, getHighlightColor, getHighlightColors
-} from "../shared/settings";
 import { pageKey, supportsDoodles, workspaceRequest } from "../shared/storage";
 import type { Doodle, PageState, WorkspaceAction } from "../shared/types";
 
-const controls = document.querySelector("fieldset")!;
-const color = document.querySelector<HTMLSelectElement>("#highlight-color")!;
-const view = document.querySelector<HTMLInputElement>("#doodle-view")!;
-const clearButton = document.querySelector<HTMLButtonElement>("#clear-highlights")!;
+const toolbarButton = document.querySelector<HTMLButtonElement>("#toggle-toolbar")!;
+const pageIdentity = document.querySelector<HTMLParagraphElement>("#page-identity")!;
 const status = document.querySelector<HTMLDivElement>("#status")!;
 const list = document.querySelector<HTMLUListElement>("#doodles")!;
 const hint = document.querySelector<HTMLParagraphElement>("#workspace-hint")!;
@@ -22,6 +17,7 @@ const confirmAction = document.querySelector<HTMLButtonElement>("#confirm-action
 let url: string | undefined;
 let page: string | undefined;
 let current: PageState | undefined;
+let tabId: number | undefined;
 let latestRefresh = 0;
 let listSignature = "";
 let dialogAction: { kind: "rename" | "delete"; id: string } | undefined;
@@ -31,30 +27,24 @@ function showStatus(message: string): void {
   status.hidden = !message;
 }
 
-async function loadSettings(): Promise<void> {
-  const [colors, selected, enabled] = await Promise.all([
-    getHighlightColors(), getHighlightColor(), getDoodleView()
-  ]);
-  color.replaceChildren(...colors.map(({ label, value }) => new Option(label, value)));
-  color.value = selected;
-  view.checked = enabled;
-}
-
-async function save(key: string, value: string | boolean): Promise<void> {
+async function toggleToolbar(): Promise<void> {
+  if (tabId === undefined) return;
+  toolbarButton.disabled = true;
   try {
-    await chrome.storage.local.set({ [key]: value });
+    const result = await chrome.tabs.sendMessage(tabId, { type: "DOODLE_TOGGLE_TOOLBAR" }, { frameId: 0 });
+    if (!result?.ok) throw new Error();
+    toolbarButton.textContent = result.visible ? "Close annotation toolbar" : "Open annotation toolbar";
     showStatus("");
   } catch {
-    showStatus("Could not save settings.");
-    await loadSettings().catch(() => { controls.disabled = true; });
-  }
+    showStatus("Could not reach Doodle on this page. Refresh the page and try again.");
+  } finally { toolbarButton.disabled = false; }
 }
 
 async function perform(action: WorkspaceAction): Promise<void> {
   if (!url) return;
   try {
     await workspaceRequest(url, action);
-    showStatus(action.kind === "clear" ? "Cleared highlights, underlines, and Marks in the active Doodle." : "");
+    showStatus("");
   } catch (error) {
     showStatus(error instanceof Error ? error.message : "Could not update Doodles.");
   }
@@ -76,9 +66,7 @@ function openDialog(kind: "rename" | "delete", doodle: Doodle): void {
 }
 
 function renderWorkspaces(state: PageState, switched: boolean): void {
-  const active = state.doodles.find(({ id }) => id === state.activeId);
   add.disabled = false;
-  clearButton.disabled = !active?.annotations.length;
   hint.hidden = state.doodles.length > 0;
   hint.textContent = "Highlight something or press + to start a Doodle.";
   const signature = JSON.stringify([state.activeId, state.doodles.map(({ id, name, annotations, strokes }) => [id, name, annotations.length, strokes?.length ?? 0])]);
@@ -145,12 +133,8 @@ async function refreshWorkspaces(): Promise<void> {
   }
 }
 
-color.addEventListener("change", () => void save(HIGHLIGHT_COLOR_KEY, color.value));
-view.addEventListener("change", () => void save(DOODLE_VIEW_KEY, view.checked));
+toolbarButton.addEventListener("click", () => void toggleToolbar());
 add.addEventListener("click", () => void perform({ kind: "create" }));
-clearButton.addEventListener("click", () => {
-  if (current?.activeId) void perform({ kind: "clear", id: current.activeId });
-});
 dialog.addEventListener("close", () => {
   const action = dialogAction;
   dialogAction = undefined;
@@ -162,7 +146,6 @@ dialog.addEventListener("close", () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (page && changes[page]) void refreshWorkspaces();
-  if (changes[DOODLE_VIEW_KEY] || changes[HIGHLIGHT_COLOR_KEY]) void loadSettings().catch(() => {});
 });
 
 void (async () => {
@@ -170,12 +153,18 @@ void (async () => {
   if (tab?.url && supportsDoodles(tab.url)) {
     url = tab.url;
     page = pageKey(url);
+    const parsed = new URL(url);
+    pageIdentity.textContent = `${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`;
+    pageIdentity.title = url;
+    tabId = tab.id;
+    if (tabId !== undefined) {
+      toolbarButton.disabled = false;
+      void chrome.tabs.sendMessage(tabId, { type: "DOODLE_TOOLBAR_STATUS" }, { frameId: 0 }).then((result) => {
+        if (result?.visible && !toolbarButton.disabled) toolbarButton.textContent = "Close annotation toolbar";
+      }).catch(() => {});
+    }
     await refreshWorkspaces();
   } else {
     hint.textContent = "Doodles aren’t available on this page.";
   }
 })().catch(() => { hint.textContent = "Could not find the current page."; });
-
-void loadSettings().then(() => {
-  controls.disabled = false;
-}).catch(() => showStatus("Could not load settings."));

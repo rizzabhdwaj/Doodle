@@ -8,6 +8,7 @@ const UNHIGHLIGHT_MENU_ID = "doodle-unhighlight";
 const UNDERLINE_MENU_ID = "doodle-underline";
 const PEN_MENU_ID = "doodle-pen";
 const MARK_MENU_ID = "doodle-mark";
+const TOOLBAR_MENU_ID = "doodle-toolbar";
 
 // Firefox can update an open native menu. Chromium only supports selection contexts.
 const menus = chrome.contextMenus as typeof chrome.contextMenus & {
@@ -25,6 +26,13 @@ function createContextMenus(): void {
       title: "Doodle",
       contexts: ["all"],
       documentUrlPatterns: ["http://*/*", "https://*/*", "file:///*"]
+    });
+
+    chrome.contextMenus.create({
+      id: TOOLBAR_MENU_ID,
+      parentId: MENU_ID,
+      title: "Toggle annotation toolbar",
+      contexts: ["all"]
     });
 
     chrome.contextMenus.create({
@@ -93,13 +101,21 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     info.menuItemId === UNHIGHLIGHT_MENU_ID ? "DOODLE_UNHIGHLIGHT_SELECTION" :
     info.menuItemId === UNDERLINE_MENU_ID ? "DOODLE_UNDERLINE_SELECTION" :
     info.menuItemId === MARK_MENU_ID ? "DOODLE_MARK_SELECTION" :
-    info.menuItemId === PEN_MENU_ID ? "DOODLE_TOGGLE_PEN" : undefined;
+    info.menuItemId === PEN_MENU_ID ? "DOODLE_TOGGLE_PEN" :
+    info.menuItemId === TOOLBAR_MENU_ID ? "DOODLE_TOGGLE_TOOLBAR" : undefined;
   if (!type) return;
 
   // The content script owns the current selection and pen mode.
   void chrome.tabs.sendMessage(tab.id, { type }, { frameId: 0 }).catch(() => {
     // Browser-internal pages or tabs loaded before the extension may not have a listener.
   });
+});
+
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== "toggle-toolbar") return;
+  void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+    if (tab?.id !== undefined) return chrome.tabs.sendMessage(tab.id, { type: "DOODLE_TOGGLE_TOOLBAR" }, { frameId: 0 });
+  }).catch(() => {});
 });
 
 const workspace = createWorkspaceStore({

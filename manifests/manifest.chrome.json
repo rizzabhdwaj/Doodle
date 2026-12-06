@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "description": "Annotate and doodle on webpages.",
   "permissions": ["storage", "tabs", "contextMenus"],
+  "commands": {
+    "toggle-toolbar": { "suggested_key": { "default": "Alt+Shift+D" }, "description": "Toggle the Doodle annotation toolbar" }
+  },
   "host_permissions": ["<all_urls>"],
   "web_accessible_resources": [
     { "resources": ["highlight-colors.json"], "matches": ["<all_urls>"] }

@@ -1,6 +1,7 @@
 import rough from "roughjs";
 import type { RoughOptions } from "../shared/settings";
 import type { AnnotationKind } from "../shared/types";
+import { watchLayout } from "./layout";
 
 export interface RoughTextAnnotation {
   id: string;
@@ -105,59 +106,65 @@ export function drawRoughAnnotations(annotations: RoughTextAnnotation[], opacity
   const { paddingX = 0, paddingY = 0, outlineTone = 0, ...sketch } = options ?? {};
   const strokes = annotations.map((annotation) => ({
     ...annotation,
-    stroke: options?.strokeWidth === 0 ? "none" : tintOutline(annotation.color, outlineTone)
+    stroke: options?.strokeWidth === 0 ? "none" : tintOutline(annotation.color, outlineTone),
+    lines: [] as { node: SVGGElement; width: number; height: number; x: number; y: number }[]
   }));
-  let frame: number | undefined;
-  function paint(): void {
-    frame = undefined;
+  const layout = watchLayout(() => {
     // Blend with the page so a marker stroke does not cover the lettering.
     const foreground = getComputedStyle(document.body).color.match(/^rgba?\(([^)]+)/)?.[1].split(/[, ]+/).map(Number);
     const [r, g, b] = foreground ?? [0, 0, 0];
-    host.style.mixBlendMode = r * 0.2126 + g * 0.7152 + b * 0.0722 > 128 ? "screen" : "multiply";
+    const blend = r * 0.2126 + g * 0.7152 + b * 0.0722 > 128 ? "screen" : "multiply";
+    const origin = svg.getBoundingClientRect();
+    const geometry = strokes.map(({ ranges, kind }) => joinLineRects(ranges, kind === "underline"));
 
-    const highlightPaths = document.createDocumentFragment();
-    const underlinePaths = document.createDocumentFragment();
-    for (const { id, kind, color, ranges, stroke } of strokes) {
-      const seed = seedFor(id);
-      for (const rect of joinLineRects(ranges, kind === "underline")) {
-        if (kind === "underline") {
-          const y = rect.bottom - 1;
-          const line = painter.line(rect.left, y, rect.right, y, {
-            stroke: color, strokeWidth: 2.2, roughness: 0.65, bowing: 0.5, disableMultiStroke: true, seed
-          });
-          line.querySelector("path")?.setAttribute("stroke-linecap", "round");
-          underlinePaths.append(line);
-          continue;
-        }
-        highlightPaths.append(painter.rectangle(
-          rect.left - paddingX, rect.top - paddingY,
-          rect.right - rect.left + paddingX * 2, rect.bottom - rect.top + paddingY * 2,
-          { ...sketch, fill: color, stroke, seed }
-        ));
+    return () => {
+      if (host.style.mixBlendMode !== blend) host.style.mixBlendMode = blend;
+      strokes.forEach(({ id, kind, color, stroke, lines }, index) => {
+        const underline = kind === "underline";
+        const parent = underline ? underlines : highlights;
+        const rects = geometry[index];
+        rects.forEach((rect, lineIndex) => {
+          const width = rect.right - rect.left;
+          const height = underline ? 0 : rect.bottom - rect.top;
+          let line = lines[lineIndex];
+          // Reflow can change the shape; movement alone only changes the transform.
+          if (!line || Math.abs(line.width - width) > 0.02 || Math.abs(line.height - height) > 0.02) {
+            const seed = seedFor(id);
+            const node = underline ? painter.line(0, 0, width, 0, {
+              stroke: color, strokeWidth: 2.2, roughness: 0.65, bowing: 0.5, disableMultiStroke: true, seed
+            }) : painter.rectangle(-paddingX, -paddingY, width + paddingX * 2, height + paddingY * 2,
+              { ...sketch, fill: color, stroke, seed });
+            if (underline) node.querySelector("path")?.setAttribute("stroke-linecap", "round");
+            if (line) line.node.replaceWith(node);
+            else parent.append(node);
+            line = lines[lineIndex] = { node, width, height, x: NaN, y: NaN };
+          }
+          const x = rect.left - origin.left;
+          const y = (underline ? rect.bottom - 1 : rect.top) - origin.top;
+          if (line.x !== x || line.y !== y) {
+            line.node.setAttribute("transform", `translate(${x} ${y})`);
+            line.x = x;
+            line.y = y;
+          }
+        });
+        while (lines.length > rects.length) lines.pop()!.node.remove();
+      });
+    };
+  });
+  const observed = new Set<Element>();
+  for (const { ranges } of strokes) {
+    for (const range of ranges) {
+      for (let element = range.startContainer.parentElement; element && element !== document.body; element = element.parentElement) {
+        if (observed.has(element)) break;
+        observed.add(element);
+        if (element.previousElementSibling) observed.add(element.previousElementSibling);
       }
     }
-    highlights.replaceChildren(highlightPaths);
-    underlines.replaceChildren(underlinePaths);
   }
-
-  function schedulePaint(): void {
-    frame ??= requestAnimationFrame(paint);
-  }
-
-  const resize = new ResizeObserver(schedulePaint);
-  resize.observe(document.documentElement);
-  resize.observe(document.body);
-  window.addEventListener("resize", schedulePaint);
-  window.addEventListener("scroll", schedulePaint, { capture: true, passive: true });
-  document.fonts.addEventListener("loadingdone", schedulePaint);
-  schedulePaint();
+  layout.observe(observed);
 
   return () => {
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    resize.disconnect();
-    window.removeEventListener("resize", schedulePaint);
-    window.removeEventListener("scroll", schedulePaint, true);
-    document.fonts.removeEventListener("loadingdone", schedulePaint);
+    layout.dispose();
     host.remove();
   };
 }

@@ -138,7 +138,8 @@ export function selectedHighlightIds(range: Range, annotations: Annotation[], ap
     item.annotation.kind === "highlight" && item.start === start && item.end === end).map(({ annotation }) => annotation.id);
 }
 
-export function renderTextAnnotations(annotations: Annotation[], appearance: HighlightAppearance): AnchoredMark[] {
+export function renderTextAnnotations(annotations: Annotation[], appearance: HighlightAppearance,
+  targets?: { id: string; range: Range }[]): AnchoredMark[] {
   for (const remove of removeRoughAnnotations) remove();
   removeRoughAnnotations = [];
   for (const name of renderedNames) CSS.highlights.delete(name);
@@ -166,11 +167,18 @@ export function renderTextAnnotations(annotations: Annotation[], appearance: Hig
       const passage = range.cloneRange();
       passage.setStart(first.node, start - first.start);
       marks.push({ mark: annotation, range, passage });
+      targets?.push({ id, range: passage });
     }
     for (const { start, end } of paint) {
       const firstIndex = spans.findIndex((span) => span.start <= start && start < span.end);
       const lastIndex = spans.findIndex((span) => span.start < end && end <= span.end);
       if (firstIndex < 0 || lastIndex < firstIndex) continue;
+      if (kind !== "mark" && targets) {
+        const target = document.createRange();
+        target.setStart(spans[firstIndex].node, start - spans[firstIndex].start);
+        target.setEnd(spans[lastIndex].node, end - spans[lastIndex].start);
+        targets.push({ id, range: target });
+      }
       if (rough || kind === "underline") {
         // Use text-only ranges so the overlay never fills entire inline elements.
         const ranges = spans.slice(firstIndex, lastIndex + 1).map(({ node, start: offset }) => {

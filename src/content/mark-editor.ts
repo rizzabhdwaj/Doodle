@@ -4,6 +4,7 @@ import type { MarkAnnotation } from "../shared/types";
 import type { AnchoredMark } from "./highlighter";
 import { bookmarkPosition, bookmarkSize, intersects, notePosition } from "./mark-position";
 import { seedFor, textClip } from "./rough-highlights";
+import { watchLayout } from "./layout";
 
 interface Draft { url: string; mark: MarkAnnotation; note: string; revision: number; saving?: boolean }
 const svgNS = "http://www.w3.org/2000/svg";
@@ -118,43 +119,22 @@ export function createMarkEditor(reanchor: () => void) {
     document.addEventListener("pointerdown", outside, true);
     window.addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("scroll", schedule, { capture: true, passive: true });
-    window.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("scroll", schedule);
-    document.addEventListener("load", schedule, true);
-    document.addEventListener("transitionend", schedule, true);
-    document.addEventListener("animationend", schedule, true);
-    document.fonts.addEventListener("loadingdone", schedule);
-    const resize = new ResizeObserver(schedule);
-    resize.observe(document.body);
-    resize.observe(document.documentElement);
-    const mutations = new MutationObserver((records) => {
+    const layout = watchLayout((records) => {
       if (records.some(({ type }) => type !== "attributes")) layoutChanged = true;
-      schedule();
+      return () => {
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        place();
+      };
     });
-    const attributeFilter = ["class", "style", "hidden", "open", "dir"];
-    mutations.observe(document.body, { subtree: true, childList: true, characterData: true,
-      attributes: true, attributeFilter });
-    mutations.observe(document.documentElement, { attributes: true, attributeFilter });
-    return { host, root, editor, buttons: new Map<string, HTMLButtonElement>(), dispose() {
+    return { host, root, editor, layout, buttons: new Map<string, HTMLButtonElement>(), dispose() {
       if (frame !== undefined) cancelAnimationFrame(frame);
       frame = undefined;
       layoutChanged = false;
-      resize.disconnect();
-      mutations.disconnect();
+      layout.dispose();
       host.remove();
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener("scroll", schedule, true);
-      window.removeEventListener("resize", schedule);
-      window.visualViewport?.removeEventListener("resize", schedule);
-      window.visualViewport?.removeEventListener("scroll", schedule);
-      document.removeEventListener("load", schedule, true);
-      document.removeEventListener("transitionend", schedule, true);
-      document.removeEventListener("animationend", schedule, true);
-      document.fonts.removeEventListener("loadingdone", schedule);
     } };
   }
 
@@ -239,12 +219,14 @@ export function createMarkEditor(reanchor: () => void) {
   return {
     open,
     close,
+    isOpen: () => !!opened,
     update(pageUrl: string, anchors: AnchoredMark[], hasMarks: boolean) {
       url = pageUrl;
       marks = new Map(anchors.map((anchor) => [anchor.mark.id, anchor]));
       if (opened && !marks.has(opened.id)) close();
       if (!hasMarks) { layer?.dispose(); layer = undefined; return; }
       layer ??= mount();
+      layer.layout.observe(anchors.flatMap(({ range }) => range.endContainer.parentElement ?? []));
       for (const [id, button] of layer.buttons) {
         if (!marks.has(id)) { button.remove(); layer.buttons.delete(id); }
       }
