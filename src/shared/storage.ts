@@ -1,4 +1,4 @@
-import type { Annotation, Doodle, PageState, PenEdit, WorkspaceAction, WorkspaceResponse } from "./types";
+import type { Annotation, Doodle, PageState, PenEdit, TextEdit, WorkspaceAction, WorkspaceResponse } from "./types";
 import type { HighlightAppearance } from "./settings";
 
 export function pageKey(url: string): string {
@@ -26,6 +26,31 @@ interface PageStorage {
 }
 
 const PEN_HISTORY_LIMIT = 20;
+
+function recordEdit(doodle: Doodle, edit: PenEdit): void {
+  const history = doodle.penHistory ??= { undo: [], redo: [] };
+  history.undo.push(edit);
+  if (history.undo.length > PEN_HISTORY_LIMIT) history.undo.shift();
+  history.redo = [];
+}
+
+function applyTextEdit(doodle: Doodle, edit: TextEdit, undo: boolean): void {
+  const removing = undo ? edit.added : edit.removed;
+  const inserting = undo ? edit.removed : edit.added;
+  for (const entry of removing ?? []) {
+    const index = doodle.annotations.findIndex(({ id }) => id === entry.annotation.id);
+    // Keep any note edits made since creation for a subsequent redo.
+    if (index !== -1) [entry.annotation] = doodle.annotations.splice(index, 1);
+  }
+  for (const { index, annotation } of inserting ?? []) doodle.annotations.splice(index, 0, annotation);
+  for (const { id, before } of edit.hidden ?? []) {
+    const mark = doodle.annotations.find((item) => item.id === id);
+    if (mark?.kind === "mark") {
+      if (!undo || before) mark.highlightHidden = true;
+      else delete mark.highlightHidden;
+    }
+  }
+}
 
 function nextName(doodles: Doodle[]): string {
   const names = new Set(doodles.map((doodle) => doodle.name));
@@ -80,7 +105,10 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
       case "highlight":
       case "underline":
       case "mark": {
-        const color = await getColor();
+        if (action.expectedId !== undefined && action.expectedId !== state.activeId) {
+          throw new Error("The active Doodle changed. Select the text again.");
+        }
+        const color = action.color && /^#[0-9a-f]{6}$/i.test(action.color) ? action.color : await getColor();
         const target = state.doodles.find(({ id }) => id === state.activeId) ?? addDoodle();
         const text = { selector: action.selector, color, createdAt: now };
         if (action.kind === "mark") {
@@ -90,6 +118,8 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
         } else {
           target.annotations.push({ ...text, id: crypto.randomUUID(), kind: action.kind });
         }
+        const index = target.annotations.length - 1;
+        recordEdit(target, { kind: "text", added: [{ index, annotation: target.annotations[index] }] });
         target.modifiedAt = now;
         dirty = true;
         break;
@@ -103,6 +133,26 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
         mark.noteRevision = action.revision;
         mark.modifiedAt = target.modifiedAt = now;
         dirty = true;
+        break;
+      }
+      case "unhighlight": {
+        const target = state.doodles.find(({ id }) => id === state.activeId && id === action.doodleId);
+        if (!target) break;
+        const ids = new Set(action.ids);
+        const edit: TextEdit = { kind: "text", removed: [], hidden: [] };
+        target.annotations.forEach((item, index) => {
+          if (!ids.has(item.id)) return;
+          if (item.kind === "highlight") edit.removed!.push({ index, annotation: item });
+          if (item.kind === "mark" && !item.highlightHidden) {
+            edit.hidden!.push({ id: item.id, before: item.highlightHidden });
+          }
+        });
+        if (edit.removed!.length || edit.hidden!.length) {
+          applyTextEdit(target, edit, false);
+          recordEdit(target, edit);
+          target.modifiedAt = now;
+          dirty = true;
+        }
         break;
       }
       case "pen-draw":
@@ -128,7 +178,10 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
           } else {
             const ids = new Set(action.strokeIds);
             edit = { kind: "erase", entries: strokes.flatMap((stroke, index) => ids.has(stroke.id) ? [{ index, stroke }] : []) };
-            if (!edit.entries.length) break;
+            const textIds = new Set(action.annotationIds);
+            const removed = target.annotations.flatMap((annotation, index) => textIds.has(annotation.id) ? [{ index, annotation }] : []);
+            if (!edit.entries.length && !removed.length) break;
+            if (removed.length) edit.text = { kind: "text", removed };
           }
           history.undo.push(edit);
           if (history.undo.length > PEN_HISTORY_LIMIT) history.undo.shift();
@@ -140,9 +193,17 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
           if (!previous) break;
           edit = previous;
           (undo ? history.redo : history.undo).push(edit);
+          if (edit.kind === "text") {
+            applyTextEdit(target, edit, undo);
+            target.penHistory = history;
+            target.modifiedAt = now;
+            dirty = true;
+            break;
+          }
           insert = undo ? edit.kind === "erase" : edit.kind === "draw";
         }
 
+        if (edit.text) applyTextEdit(target, edit.text, insert);
         if (insert) {
           for (const { index, stroke } of edit.entries) strokes.splice(index, 0, stroke);
           target.strokes = strokes;
@@ -184,6 +245,7 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
           }
         } else {
           if (state.activeId !== doodle.id) throw new Error("The active Doodle changed. Try again.");
+          if (doodle.annotations.length) recordEdit(doodle, { kind: "text", removed: doodle.annotations.map((annotation, index) => ({ index, annotation })) });
           doodle.annotations = [];
           doodle.modifiedAt = now;
         }

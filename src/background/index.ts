@@ -4,9 +4,17 @@ import type { WorkspaceAction, WorkspaceResponse } from "../shared/types";
 
 const MENU_ID = "doodle";
 const HIGHLIGHT_MENU_ID = "doodle-highlight";
+const UNHIGHLIGHT_MENU_ID = "doodle-unhighlight";
 const UNDERLINE_MENU_ID = "doodle-underline";
 const PEN_MENU_ID = "doodle-pen";
 const MARK_MENU_ID = "doodle-mark";
+
+// Firefox can update an open native menu. Chromium only supports selection contexts.
+const menus = chrome.contextMenus as typeof chrome.contextMenus & {
+  onShown?: { addListener(listener: (info: { frameId?: number; contexts: string[] }, tab: chrome.tabs.Tab) => void): void };
+  onHidden?: { addListener(listener: () => void): void };
+  refresh?: () => void;
+};
 
 function createContextMenus(): void {
   // Remove old entries first. This makes reloading the unpacked extension safe
@@ -24,6 +32,14 @@ function createContextMenus(): void {
       parentId: MENU_ID,
       title: "Highlight",
       contexts: ["selection"]
+    });
+
+    chrome.contextMenus.create({
+      id: UNHIGHLIGHT_MENU_ID,
+      parentId: MENU_ID,
+      title: "Unhighlight",
+      contexts: ["selection"],
+      visible: !menus.onShown
     });
 
     chrome.contextMenus.create({
@@ -55,9 +71,26 @@ chrome.runtime.onInstalled.addListener(createContextMenus);
 chrome.runtime.onStartup.addListener(createContextMenus);
 createContextMenus();
 
+let menuVersion = 0;
+menus.onShown?.addListener((info, tab) => {
+  const version = ++menuVersion;
+  if (tab?.id === undefined || info.frameId || !info.contexts.includes("selection")) return;
+  void chrome.tabs.sendMessage(tab.id, { type: "DOODLE_CAN_UNHIGHLIGHT" }, { frameId: 0 }).then((visible) => {
+    if (version !== menuVersion) return;
+    menus.update(UNHIGHLIGHT_MENU_ID, { visible: visible === true }, () => {
+      if (version === menuVersion && !chrome.runtime.lastError) menus.refresh?.();
+    });
+  }).catch(() => {});
+});
+menus.onHidden?.addListener(() => {
+  ++menuVersion;
+  menus.update(UNHIGHLIGHT_MENU_ID, { visible: false }, () => { void chrome.runtime.lastError; });
+});
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab?.id === undefined) return;
   const type = info.menuItemId === HIGHLIGHT_MENU_ID ? "DOODLE_HIGHLIGHT_SELECTION" :
+    info.menuItemId === UNHIGHLIGHT_MENU_ID ? "DOODLE_UNHIGHLIGHT_SELECTION" :
     info.menuItemId === UNDERLINE_MENU_ID ? "DOODLE_UNDERLINE_SELECTION" :
     info.menuItemId === MARK_MENU_ID ? "DOODLE_MARK_SELECTION" :
     info.menuItemId === PEN_MENU_ID ? "DOODLE_TOGGLE_PEN" : undefined;

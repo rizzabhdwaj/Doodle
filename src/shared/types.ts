@@ -24,6 +24,7 @@ export interface MarkAnnotation extends TextAnnotation {
   note: string;
   modifiedAt: number;
   noteRevision: number;
+  highlightHidden?: boolean;
 }
 
 export type Annotation = (TextAnnotation & { kind: AnnotationKind }) | MarkAnnotation;
@@ -57,10 +58,20 @@ export interface PenStroke extends PenStyle {
   createdAt: number;
 }
 
-export interface PenEdit {
+export interface InkEdit {
   kind: "draw" | "erase";
   entries: { index: number; stroke: PenStroke }[];
+  text?: TextEdit;
 }
+
+export interface TextEdit {
+  kind: "text";
+  added?: { index: number; annotation: Annotation }[];
+  removed?: { index: number; annotation: Annotation }[];
+  hidden?: { id: string; before?: boolean }[];
+}
+
+export type PenEdit = InkEdit | TextEdit;
 
 export interface Doodle {
   id: string;
@@ -84,11 +95,12 @@ export type WorkspaceAction =
   | { kind: "switch" | "clear"; id: string }
   | { kind: "rename"; id: string; name: string }
   | { kind: "delete"; id: string; confirmed: boolean }
-  | { kind: AnnotationKind; selector: TextQuoteSelector }
-  | { kind: "mark"; id: string; selector: TextQuoteSelector }
+  | { kind: AnnotationKind; selector: TextQuoteSelector; expectedId?: string | null; color?: string }
+  | { kind: "mark"; id: string; selector: TextQuoteSelector; expectedId?: string | null; color?: string }
   | { kind: "save-mark"; doodleId: string; id: string; note: string; revision: number }
+  | { kind: "unhighlight"; doodleId: string; ids: string[] }
   | { kind: "pen-draw"; id: string | null; stroke: Omit<PenStroke, "doodleId" | "createdAt"> }
-  | { kind: "pen-erase"; id: string; strokeIds: string[] }
+  | { kind: "pen-erase"; id: string; strokeIds: string[]; annotationIds?: string[] }
   | { kind: "pen-undo" | "pen-redo"; id: string };
 
 export type WorkspaceResponse = { state: PageState } | { error: string };

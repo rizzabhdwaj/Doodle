@@ -7,6 +7,7 @@ let highlightStyles: CSSStyleSheet | undefined;
 let removeRoughAnnotations: (() => void)[] = [];
 
 export interface AnchoredMark { mark: MarkAnnotation; range: Range; passage: Range }
+interface TextSpan { start: number; end: number }
 
 function indexText() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
@@ -32,8 +33,7 @@ function indexText() {
   return { text, spans };
 }
 
-export function selectorFromRange(range: Range): TextQuoteSelector | null {
-  const { text, spans } = indexText();
+export function selectorFromRange(range: Range, { text, spans } = indexText()): TextQuoteSelector | null {
   let start: number | undefined;
   let end = 0;
 
@@ -91,6 +91,53 @@ function findMark(text: string, { exact, start, prefix, suffix }: TextQuoteSelec
   return match >= 0 && text.indexOf(context, match + 1) < 0 ? match + prefix.length : -1;
 }
 
+function resolveTextAnnotations(text: string, annotations: Annotation[], appearance: HighlightAppearance) {
+  const resolved = annotations.flatMap((annotation) => {
+    const { kind, selector } = annotation;
+    const style = kind === "mark" ? annotation.appearance : appearance;
+    const start = kind === "mark" ? findMark(text, selector) : findQuote(text, selector);
+    if (start < 0) return [];
+    return [{ annotation, style, start, end: start + selector.exact.length, paint: [] as TextSpan[] }];
+  });
+  // Ordinary highlights take priority. Marks add paint only to uncovered text.
+  const covered = resolved.filter(({ annotation, style }) => annotation.kind === "highlight" && style.opacity > 0)
+    .map(({ start, end }) => ({ start, end }));
+  for (const item of resolved) {
+    const { annotation, style, start, end } = item;
+    if (!style.opacity || (annotation.kind === "mark" && annotation.highlightHidden)) continue;
+    item.paint = [{ start, end }];
+    if (annotation.kind !== "mark") continue;
+    for (const other of covered) {
+      if (other.end <= start || other.start >= end) continue;
+      item.paint = item.paint.flatMap((part) => {
+        if (other.end <= part.start || other.start >= part.end) return [part];
+        const remainder: TextSpan[] = [];
+        if (part.start < other.start) remainder.push({ start: part.start, end: other.start });
+        if (other.end < part.end) remainder.push({ start: other.end, end: part.end });
+        return remainder;
+      });
+      if (!item.paint.length) break;
+    }
+    covered.push(...item.paint);
+  }
+  return resolved;
+}
+
+export function selectedHighlightIds(range: Range, annotations: Annotation[], appearance: HighlightAppearance): string[] {
+  const index = indexText();
+  const selection = selectorFromRange(range, index);
+  if (selection?.start === undefined) return [];
+  const start = selection.start;
+  const end = start + selection.exact.length;
+  const resolved = resolveTextAnnotations(index.text, annotations, appearance);
+  const completeHighlight = resolved.some((item) => item.annotation.kind !== "underline" &&
+    item.start === start && item.end === end && item.paint.length === 1 && item.paint[0].start === start && item.paint[0].end === end);
+  if (!completeHighlight) return [];
+  // Hide any enclosed Mark fills too, so they don't reappear when their backing highlight is removed.
+  return resolved.filter((item) => item.annotation.kind === "mark" ? item.start >= start && item.end <= end :
+    item.annotation.kind === "highlight" && item.start === start && item.end === end).map(({ annotation }) => annotation.id);
+}
+
 export function renderTextAnnotations(annotations: Annotation[], appearance: HighlightAppearance): AnchoredMark[] {
   for (const remove of removeRoughAnnotations) remove();
   removeRoughAnnotations = [];
@@ -103,19 +150,14 @@ export function renderTextAnnotations(annotations: Annotation[], appearance: Hig
   const roughGroups = new Map<string, { appearance: HighlightAppearance; annotations: RoughTextAnnotation[] }>();
   const marks: AnchoredMark[] = [];
 
-  for (const annotation of annotations) {
-    const { id, kind, selector, color } = annotation;
-    const { opacity, rough } = annotation.kind === "mark" ? annotation.appearance : appearance;
-    if (!opacity && kind !== "mark") continue;
-    const start = kind === "mark" ? findMark(text, selector) : findQuote(text, selector);
-    if (start < 0) continue;
-    const end = start + selector.exact.length;
-    const firstIndex = spans.findIndex((span) => span.start <= start && start < span.end);
-    const lastIndex = spans.findIndex((span) => span.start < end && end <= span.end);
-    if (firstIndex < 0 || lastIndex < firstIndex) continue;
-
+  for (const { annotation, style, start, end, paint } of resolveTextAnnotations(text, annotations, appearance)) {
+    const { id, kind, color } = annotation;
+    const { opacity, rough } = style;
     const hex = /^#[0-9a-f]{6}$/i.test(color) ? color.slice(1).toLowerCase() : "ffcc00";
     if (annotation.kind === "mark") {
+      const firstIndex = spans.findIndex((span) => span.start <= start && start < span.end);
+      const lastIndex = spans.findIndex((span) => span.start < end && end <= span.end);
+      if (firstIndex < 0 || lastIndex < firstIndex) continue;
       const last = spans[lastIndex];
       const range = document.createRange();
       range.setStart(last.node, Math.max(0, start - last.start));
@@ -125,38 +167,42 @@ export function renderTextAnnotations(annotations: Annotation[], appearance: Hig
       passage.setStart(first.node, start - first.start);
       marks.push({ mark: annotation, range, passage });
     }
-    if (!opacity) continue;
-    if (rough || kind === "underline") {
-      // Use text-only ranges so the overlay never fills entire inline elements.
-      const ranges = spans.slice(firstIndex, lastIndex + 1).map(({ node, start: offset }) => {
-        const range = document.createRange();
-        range.setStart(node, Math.max(0, start - offset));
-        range.setEnd(node, Math.min(node.length, end - offset));
-        return range;
-      });
-      const key = JSON.stringify([opacity, rough]);
-      let group = roughGroups.get(key);
-      if (!group) {
-        group = { appearance: { opacity, rough }, annotations: [] };
-        roughGroups.set(key, group);
+    for (const { start, end } of paint) {
+      const firstIndex = spans.findIndex((span) => span.start <= start && start < span.end);
+      const lastIndex = spans.findIndex((span) => span.start < end && end <= span.end);
+      if (firstIndex < 0 || lastIndex < firstIndex) continue;
+      if (rough || kind === "underline") {
+        // Use text-only ranges so the overlay never fills entire inline elements.
+        const ranges = spans.slice(firstIndex, lastIndex + 1).map(({ node, start: offset }) => {
+          const range = document.createRange();
+          range.setStart(node, Math.max(0, start - offset));
+          range.setEnd(node, Math.min(node.length, end - offset));
+          return range;
+        });
+        const key = JSON.stringify([opacity, rough]);
+        let group = roughGroups.get(key);
+        if (!group) {
+          group = { appearance: { opacity, rough }, annotations: [] };
+          roughGroups.set(key, group);
+        }
+        group.annotations.push({ id, kind: kind === "underline" ? "underline" : "highlight", color: `#${hex}`, ranges });
+        continue;
       }
-      group.annotations.push({ id, kind: kind === "underline" ? "underline" : "highlight", color: `#${hex}`, ranges });
-      continue;
-    }
 
-    const first = spans[firstIndex];
-    const last = spans[lastIndex];
-    const range = document.createRange();
-    range.setStart(first.node, start - first.start);
-    range.setEnd(last.node, end - last.start);
+      const first = spans[firstIndex];
+      const last = spans[lastIndex];
+      const range = document.createRange();
+      range.setStart(first.node, start - first.start);
+      range.setEnd(last.node, end - last.start);
 
-    const key = `doodle-highlight-${hex}${opacity === appearance.opacity ? "" : `-${String(opacity).replace(".", "-")}`}`;
-    let group = plain.get(key);
-    if (!group) {
-      group = { hex, opacity, highlight: new Highlight() };
-      plain.set(key, group);
+      const key = `doodle-highlight-${hex}${opacity === appearance.opacity ? "" : `-${String(opacity).replace(".", "-")}`}`;
+      let group = plain.get(key);
+      if (!group) {
+        group = { hex, opacity, highlight: new Highlight() };
+        plain.set(key, group);
+      }
+      group.highlight.add(range);
     }
-    group.highlight.add(range);
   }
 
   for (const { appearance: { opacity, rough }, annotations } of roughGroups.values()) {

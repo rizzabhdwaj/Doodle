@@ -33,6 +33,9 @@ on all pages without deleting them. Both settings are remembered.
   outside or press **Esc** to close it. Click the bookmark to reopen it. The
   **Clear highlights, underlines, and Marks** button clears text annotations and
   their notes in the active Doodle.
+- Marks reuse existing highlight color on covered text. Select an entire
+  highlight and choose **Doodle → Unhighlight** to remove the color and keep
+  any attached Mark notes.
 - Marks retain their original color and appearance. If the original text and
   its surroundings can no longer be found, the Mark remains stored in its Doodle.
 - Doodles and the active layer are stored locally by URL, shared by tabs showing

@@ -1,7 +1,7 @@
 import { DOODLE_VIEW_KEY, getDoodleView, getHighlightAppearance } from "../shared/settings";
 import { pageKey, workspaceRequest } from "../shared/storage";
 import type { AnnotationKind } from "../shared/types";
-import { renderTextAnnotations, selectorFromRange } from "./highlighter";
+import { renderTextAnnotations, selectedHighlightIds, selectorFromRange } from "./highlighter";
 import { createPen } from "./pen";
 import { createMarkEditor } from "./mark-editor";
 
@@ -59,14 +59,37 @@ async function annotateSelection(kind: AnnotationKind | "mark"): Promise<void> {
   await render();
 }
 
+async function unhighlightSelection(remove: boolean): Promise<boolean> {
+  if (pen.isActive()) return false;
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return false;
+  const range = selection.getRangeAt(0).cloneRange();
+  const url = location.href;
+  const [state, view, appearance] = await Promise.all([
+    workspaceRequest(url, { kind: "read" }), getDoodleView(), getHighlightAppearance()
+  ]);
+  if (!view || pageKey(url) !== pageKey(location.href)) return false;
+  const doodle = state.doodles.find(({ id }) => id === state.activeId);
+  if (!doodle) return false;
+  const ids = selectedHighlightIds(range, doodle.annotations, appearance);
+  if (!ids.length) return false;
+  if (remove) await workspaceRequest(url, { kind: "unhighlight", doodleId: doodle.id, ids });
+  return true;
+}
+
 chrome.runtime.onMessage.addListener(
   (message: { type: string }, _sender, sendResponse) => {
+    if (message?.type === "DOODLE_CAN_UNHIGHLIGHT") {
+      void unhighlightSelection(false).then(sendResponse, () => sendResponse(false));
+      return true;
+    }
     const action = message?.type === "DOODLE_TOGGLE_PEN" ? () => { marks.close(); return pen.toggle(); } :
       message?.type === "DOODLE_HIGHLIGHT_SELECTION" ? () => annotateSelection("highlight") :
+      message?.type === "DOODLE_UNHIGHLIGHT_SELECTION" ? () => unhighlightSelection(true) :
       message?.type === "DOODLE_MARK_SELECTION" ? () => annotateSelection("mark") :
       message?.type === "DOODLE_UNDERLINE_SELECTION" ? () => annotateSelection("underline") : undefined;
     if (!action) return;
-    void action().then(() => sendResponse({ ok: true }), (error) => {
+    void action().then((result) => sendResponse({ ok: result !== false }), (error) => {
       console.error("Doodle could not complete the action", error);
       sendResponse({ ok: false });
     });

@@ -49,6 +49,29 @@ test("the note positions below its bookmark when possible and flips and clamps n
     { left: 38, top: 58 });
 });
 
+test("unhighlight keeps the selected passage's Mark note and ignores inactive Doodles and underlines", async () => {
+  let value;
+  const request = createWorkspaceStore({
+    async read() { return structuredClone(value); },
+    async write(_key, state) { value = structuredClone(state); }
+  }, async () => "#F4D35E");
+  await request(url, { kind: "highlight", selector });
+  await request(url, { kind: "underline", selector });
+  const created = await request(url, mark);
+  const { id, annotations } = created.doodles[0];
+  const ids = annotations.map((item) => item.id);
+  await request(url, { kind: "save-mark", id: mark.id, doodleId: id, note: "Keep this", revision: 1 });
+  await request(url, { kind: "create" });
+  const remove = { kind: "unhighlight", doodleId: id, ids };
+  assert.equal((await request(url, remove)).doodles[0].annotations.length, 3);
+  await request(url, { kind: "switch", id });
+  const [underline, savedMark] = (await request(url, remove)).doodles[0].annotations;
+  assert.equal(underline.kind, "underline");
+  assert.equal(savedMark.kind, "mark");
+  assert.equal(savedMark.note, "Keep this");
+  assert.equal(savedMark.highlightHidden, true);
+});
+
 test("a note chooses available space away from the marked passage", () => {
   const viewport = { left: 0, top: 0, width: 300, height: 220 };
   const passage = [{ left: 40, top: 90, right: 260, bottom: 150 }];
