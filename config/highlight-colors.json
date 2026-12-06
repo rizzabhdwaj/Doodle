@@ -1,5 +1,16 @@
 {
-  "opacity": 0.40,
+  "opacity": 0.60,
+  "rough": {
+    "enabled": true,
+    "roughness": 1.5,
+    "bowing": 1.2,
+    "strokeWidth": 1.8,
+    "paddingX": 2,
+    "paddingY": 1,
+    "fillStyle": "solid",
+    "hachureGap": 4,
+    "hachureAngle": -41
+  },
   "colors": [
     { "label": "Butter", "value": "#F4D35E" },
     { "label": "Peach", "value": "#F4A261" },

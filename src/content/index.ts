@@ -1,5 +1,5 @@
 import type { Annotation } from "../shared/types";
-import { DOODLE_VIEW_KEY, getDoodleView, getHighlightColor, getHighlightOpacity } from "../shared/settings";
+import { DOODLE_VIEW_KEY, getDoodleView, getHighlightAppearance, getHighlightColor } from "../shared/settings";
 import { getPageState, pageKey, setPageState } from "../shared/storage";
 import { renderHighlights, selectorFromRange } from "./highlighter";
 
@@ -10,8 +10,8 @@ async function render(): Promise<void> {
   const version = ++renderVersion;
   const [state, view] = await Promise.all([getPageState(), getDoodleView()]);
   const annotations = view ? state.annotations : [];
-  const opacity = annotations.length ? await getHighlightOpacity() : 0;
-  if (version === renderVersion) renderHighlights(annotations, opacity);
+  const appearance = annotations.length ? await getHighlightAppearance() : { opacity: 0 };
+  if (version === renderVersion) renderHighlights(annotations, appearance);
 }
 
 async function createHighlight(): Promise<void> {

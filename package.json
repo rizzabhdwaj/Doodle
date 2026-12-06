@@ -14,5 +14,8 @@
     "@types/chrome": "^0.0.270",
     "typescript": "^5.7.3",
     "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "roughjs": "^4.6.6"
   }
 }

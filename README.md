@@ -20,8 +20,13 @@ Edit the `colors` list in [`config/highlight-colors.json`](config/highlight-colo
 to add, rename, reorder, or remove dropdown options. Each entry has a `label` and a six-digit hex
 `value`, for example `{ "label": "Butter", "value": "#F4D35E" }`. Keep at least
 one entry: the first color is the default when no saved choice is available.
-Set `opacity` from `0` (invisible) to `1` (solid). The default config uses `0.65`,
-and the setting applies to both saved and new highlights.
+Set `opacity` from `0` (invisible) to `1` (solid). This applies to both saved and
+new highlights. Set `rough.enabled` to `false` to switch back to plain highlights.
+When enabled, [Rough.js](https://roughjs.com/) draws the marker strokes. Adjust
+`roughness` for more or less wobble, `bowing` for curved edges, `strokeWidth` for
+the outline, and `paddingX`/`paddingY` for how far the stroke extends past the
+text. Use `fillStyle: "solid"` for a marker look or `"hachure"` for sketch lines;
+`hachureGap` and `hachureAngle` control their spacing and direction.
 Rebuild the extension, reload it in the browser, and refresh any open test pages.
 
 ## Project Map
@@ -30,8 +35,8 @@ Rebuild the extension, reload it in the browser, and refresh any open test pages
   right-click menu. It sends a highlight command to the active tab.
 - `src/content/index.ts`: runs inside webpages. It reads the selection, creates
   annotations, saves them, and renders saved annotations.
-- `src/content/highlighter.ts`: finds saved text and paints it with the browser's
-  Custom Highlight API without modifying the page's elements.
+- `src/content/highlighter.ts`: finds saved text and selects the plain or rough renderer.
+- `src/content/rough-highlights.ts`: draws Rough.js SVG strokes over the saved text.
 - `src/shared/types.ts`: the TypeScript shape of annotations and page state.
 - `src/shared/storage.ts`: converts a URL into a storage key and reads/writes
   page state with `chrome.storage.local`.

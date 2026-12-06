@@ -6,9 +6,30 @@ interface HighlightColor {
   value: string;
 }
 
-interface HighlightConfig {
-  colors: HighlightColor[];
+const fillStyles = ["solid", "hachure", "cross-hatch", "zigzag", "dots", "dashed", "zigzag-line"] as const;
+
+export interface RoughOptions {
+  roughness: number;
+  bowing: number;
+  strokeWidth: number;
+  paddingX: number;
+  paddingY: number;
+  fillStyle: typeof fillStyles[number];
+  hachureGap: number;
+  hachureAngle: number;
+}
+
+export interface HighlightAppearance {
   opacity: number;
+  rough?: RoughOptions;
+}
+
+interface HighlightConfig extends HighlightAppearance {
+  colors: HighlightColor[];
+}
+
+function numberInRange(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === "number" && value >= min && value <= max ? value : fallback;
 }
 
 async function fetchHighlightConfig(): Promise<HighlightConfig> {
@@ -22,8 +43,21 @@ async function fetchHighlightConfig(): Promise<HighlightConfig> {
   )) {
     throw new Error("Invalid highlight palette.");
   }
-  const opacity = config.opacity;
-  return { colors, opacity: typeof opacity === "number" && opacity >= 0 && opacity <= 1 ? opacity : 1 };
+  const rough = config.rough;
+  return {
+    colors,
+    opacity: numberInRange(config.opacity, 0, 1, 1),
+    rough: rough?.enabled === true ? {
+      roughness: numberInRange(rough.roughness, 0, 5, 1.5),
+      bowing: numberInRange(rough.bowing, 0, 5, 1.2),
+      strokeWidth: numberInRange(rough.strokeWidth, 0, 5, 0.8),
+      paddingX: numberInRange(rough.paddingX, 0, 12, 2),
+      paddingY: numberInRange(rough.paddingY, 0, 12, 1),
+      fillStyle: fillStyles.includes(rough.fillStyle) ? rough.fillStyle : "solid",
+      hachureGap: numberInRange(rough.hachureGap, 1, 30, 4),
+      hachureAngle: numberInRange(rough.hachureAngle, -360, 360, -41)
+    } : undefined
+  };
 }
 
 let highlightConfig: Promise<HighlightConfig> | undefined;
@@ -39,8 +73,8 @@ export async function getHighlightColors(): Promise<HighlightColor[]> {
   return (await getHighlightConfig()).colors;
 }
 
-export async function getHighlightOpacity(): Promise<number> {
-  return getHighlightConfig().then(({ opacity }) => opacity, () => 1);
+export async function getHighlightAppearance(): Promise<HighlightAppearance> {
+  return getHighlightConfig().then(({ opacity, rough }) => ({ opacity, rough }), () => ({ opacity: 1 }));
 }
 
 export async function getDoodleView(): Promise<boolean> {

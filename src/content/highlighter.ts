@@ -1,7 +1,10 @@
 import type { Annotation, TextQuoteSelector } from "../shared/types";
+import type { HighlightAppearance } from "../shared/settings";
+import { drawRoughHighlights, type RoughHighlight } from "./rough-highlights";
 
 const renderedNames = new Set<string>();
 let highlightStyles: CSSStyleSheet | undefined;
+let removeRoughHighlights: (() => void) | undefined;
 
 function indexText() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
@@ -78,33 +81,55 @@ function findQuote(text: string, selector: TextQuoteSelector): number {
   return -1;
 }
 
-export function renderHighlights(annotations: Annotation[], opacity: number): void {
+export function renderHighlights(annotations: Annotation[], { opacity, rough }: HighlightAppearance): void {
+  removeRoughHighlights?.();
+  removeRoughHighlights = undefined;
   for (const name of renderedNames) CSS.highlights.delete(name);
   renderedNames.clear();
   if (annotations.length === 0 || opacity === 0) return;
 
   const { text, spans } = indexText();
   const byColor = new Map<string, Highlight>();
+  const roughHighlights: RoughHighlight[] = [];
 
-  for (const { selector, color } of annotations) {
+  for (const { id, selector, color } of annotations) {
     const start = findQuote(text, selector);
     if (start < 0) continue;
     const end = start + selector.exact.length;
-    const first = spans.find((span) => span.start <= start && start < span.end);
-    const last = spans.find((span) => span.start < end && end <= span.end);
-    if (!first || !last) continue;
+    const firstIndex = spans.findIndex((span) => span.start <= start && start < span.end);
+    const lastIndex = spans.findIndex((span) => span.start < end && end <= span.end);
+    if (firstIndex < 0 || lastIndex < firstIndex) continue;
 
+    const hex = /^#[0-9a-f]{6}$/i.test(color) ? color.slice(1).toLowerCase() : "ffcc00";
+    if (rough) {
+      // Use text-only ranges so the overlay never fills entire inline elements.
+      const ranges = spans.slice(firstIndex, lastIndex + 1).map(({ node, start: offset }) => {
+        const range = document.createRange();
+        range.setStart(node, Math.max(0, start - offset));
+        range.setEnd(node, Math.min(node.length, end - offset));
+        return range;
+      });
+      roughHighlights.push({ id, color: `#${hex}`, ranges });
+      continue;
+    }
+
+    const first = spans[firstIndex];
+    const last = spans[lastIndex];
     const range = document.createRange();
     range.setStart(first.node, start - first.start);
     range.setEnd(last.node, end - last.start);
 
-    const hex = /^#[0-9a-f]{6}$/i.test(color) ? color.slice(1).toLowerCase() : "ffcc00";
     let highlight = byColor.get(hex);
     if (!highlight) {
       highlight = new Highlight();
       byColor.set(hex, highlight);
     }
     highlight.add(range);
+  }
+
+  if (rough) {
+    if (roughHighlights.length) removeRoughHighlights = drawRoughHighlights(roughHighlights, opacity, rough);
+    return;
   }
 
   if (!highlightStyles) {
