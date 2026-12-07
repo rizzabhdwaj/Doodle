@@ -27,7 +27,7 @@ h2 { font-size: 25px; line-height: 1.12; }
 .masthead { position: relative; justify-content: center; }
 .masthead .theme-button { position: absolute; right: 0; }
 .section-heading { justify-content: space-between; }
-.logo { display: block; object-fit: contain; }
+.logo { display: block; height: auto; }
 .site { margin: 10px 0 12px; min-width: 0; color: var(--muted); }
 #site-icon, .site-fallback { flex: none; }
 #page-identity { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

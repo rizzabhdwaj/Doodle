@@ -27,6 +27,7 @@ for (const entry of ["content", "background"]) {
 
 await mkdir("dist", { recursive: true });
 await cp(manifestPath, "dist/manifest.json");
+await cp("icon.png", "dist/icon.png");
 await cp("config/highlight-colors.json", "dist/highlight-colors.json");
 await cp("node_modules/@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2", "dist/patrick-hand.woff2");
 

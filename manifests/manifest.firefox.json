@@ -3,6 +3,7 @@
   "name": "Doodle",
   "version": "0.1.0",
   "description": "Annotate and doodle on webpages.",
+  "icons": { "128": "icon.png" },
   "permissions": ["storage", "tabs", "contextMenus"],
   "commands": {
     "toggle-toolbar": { "suggested_key": { "default": "Alt+Shift+D" }, "description": "Toggle the Doodle annotation toolbar" }
@@ -21,6 +22,7 @@
     "scripts": ["background.js"]
   },
   "action": {
+    "default_icon": "icon.png",
     "default_title": "Doodle",
     "default_popup": "popup.html"
   },
