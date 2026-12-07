@@ -7,6 +7,8 @@
   Read. Think. Scribble. Remember.
 </p>
 
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
+
 Doodle is a Manifest V3 extension that stores webpage annotations locally.
 Open the floating toolbar from the extension popup, from **Doodle → Toggle
 annotation toolbar** in the right-click menu, or with **Alt+Shift+D**. The
@@ -170,3 +172,11 @@ Highlights are located using the selected text, its offset, and its occurrence i
 Dynamic websites can change their text or DOM structure, so an annotation may
 not be found after a major page update. A production version should use a more
 robust TextQuote/TextPosition locator with mutation-aware re-anchoring.
+
+## License
+
+Doodle's source code is licensed under the [GNU Affero General Public License
+v3.0 only](LICENSE) (`AGPL-3.0-only`). Third-party components retain their own
+licenses; see [Third-party notices](THIRD_PARTY_NOTICES.md). See the
+[branding guidelines](TRADEMARK.md) for use of Doodle's name and logo, and
+[Contributing](CONTRIBUTING.md) for how to submit changes.

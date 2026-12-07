@@ -2,19 +2,13 @@ import rough from "roughjs";
 import type { RoughOptions } from "../shared/settings";
 import type { AnnotationKind } from "../shared/types";
 import { watchLayout } from "./layout";
+import { highlightShapes, type HighlightShape, type Rect } from "./highlight-outline";
 
 export interface RoughTextAnnotation {
   id: string;
   kind: AnnotationKind;
   color: string;
   ranges: Range[];
-}
-
-interface Rect {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
 }
 
 export function textClip(range: Range): Rect {
@@ -107,7 +101,7 @@ export function drawRoughAnnotations(annotations: RoughTextAnnotation[], opacity
   const strokes = annotations.map((annotation) => ({
     ...annotation,
     stroke: options?.strokeWidth === 0 ? "none" : tintOutline(annotation.color, outlineTone),
-    lines: [] as { node: SVGGElement; width: number; height: number; x: number; y: number }[]
+    shapes: [] as { node: SVGGElement; width: number; height: number; path?: string; x: number; y: number }[]
   }));
 
   const layout = watchLayout(() => {
@@ -117,43 +111,46 @@ export function drawRoughAnnotations(annotations: RoughTextAnnotation[], opacity
     const blend = r * 0.2126 + g * 0.7152 + b * 0.0722 > 128 ? "screen" : "multiply";
     // Read geometry before any SVG writes.
     const origin = svg.getBoundingClientRect();
-    const geometry = strokes.map(({ ranges, kind }) => joinLineRects(ranges, kind === "underline"));
+    const geometry = strokes.map(({ ranges, kind }): HighlightShape[] => {
+      const lines = joinLineRects(ranges, kind === "underline");
+      return kind === "underline" ? lines : highlightShapes(lines, paddingX, paddingY);
+    });
 
     return () => {
       if (host.style.mixBlendMode !== blend) host.style.mixBlendMode = blend;
-      strokes.forEach(({ id, kind, color, stroke, lines }, index) => {
+      strokes.forEach(({ id, kind, color, stroke, shapes }, index) => {
         const underline = kind === "underline";
         const parent = underline ? underlines : highlights;
         const rects = geometry[index];
-        rects.forEach((rect, lineIndex) => {
+        rects.forEach((rect, shapeIndex) => {
           const width = rect.right - rect.left;
           const height = underline ? 0 : rect.bottom - rect.top;
-          let line = lines[lineIndex];
+          let shape = shapes[shapeIndex];
           // Reflow can change the shape; movement alone only changes the transform.
-          if (!line || Math.abs(line.width - width) > 0.02 || Math.abs(line.height - height) > 0.02) {
+          if (!shape || shape.path !== rect.path || Math.abs(shape.width - width) > 0.02 || Math.abs(shape.height - height) > 0.02) {
             const seed = seedFor(id);
             const node = underline ? painter.line(0, 0, width, 0, {
               stroke: color, strokeWidth: 2.2, roughness: 0.65, bowing: 0.5, disableMultiStroke: true, seed
-            }) : painter.rectangle(-paddingX, -paddingY, width + paddingX * 2, height + paddingY * 2,
-              { ...sketch, fill: color, stroke, seed });
+            }) : rect.path ? painter.path(rect.path, { ...sketch, fill: color, stroke, seed, preserveVertices: true }) :
+              painter.rectangle(-paddingX, -paddingY, width + paddingX * 2, height + paddingY * 2, { ...sketch, fill: color, stroke, seed });
             if (underline) node.querySelector("path")?.setAttribute("stroke-linecap", "round");
-            if (line) line.node.replaceWith(node);
+            if (shape) shape.node.replaceWith(node);
             else {
               const next = strokes.slice(index + 1).find((entry) =>
-                (entry.kind === "underline") === underline && entry.lines.length);
-              parent.insertBefore(node, next?.lines[0].node ?? null);
+                (entry.kind === "underline") === underline && entry.shapes.length);
+              parent.insertBefore(node, next?.shapes[0].node ?? null);
             }
-            line = lines[lineIndex] = { node, width, height, x: NaN, y: NaN };
+            shape = shapes[shapeIndex] = { node, width, height, path: rect.path, x: NaN, y: NaN };
           }
           const x = rect.left - origin.left;
           const y = (underline ? rect.bottom - 1 : rect.top) - origin.top;
-          if (line.x !== x || line.y !== y) {
-            line.node.setAttribute("transform", `translate(${x} ${y})`);
-            line.x = x;
-            line.y = y;
+          if (shape.x !== x || shape.y !== y) {
+            shape.node.setAttribute("transform", `translate(${x} ${y})`);
+            shape.x = x;
+            shape.y = y;
           }
         });
-        while (lines.length > rects.length) lines.pop()!.node.remove();
+        while (shapes.length > rects.length) shapes.pop()!.node.remove();
       });
     };
   });

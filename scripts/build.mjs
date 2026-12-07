@@ -31,5 +31,14 @@ await cp("icon.png", "dist/icon.png");
 await cp("config/highlight-colors.json", "dist/highlight-colors.json");
 await cp("node_modules/@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2", "dist/patrick-hand.woff2");
 
+// Keep upstream notices alongside the bundled JavaScript and fonts.
+await cp("LICENSE", "dist/LICENSE");
+await mkdir("dist/licenses", { recursive: true });
+for (const name of ["roughjs", "hachure-fill", "path-data-parser", "points-on-curve", "points-on-path"]) {
+  await cp(`node_modules/${name}/LICENSE`, `dist/licenses/${name}.txt`);
+}
+await cp("node_modules/@fontsource/patrick-hand/LICENSE", "dist/licenses/patrick-hand.txt");
+await cp("node_modules/vite/LICENSE.md", "dist/licenses/vite.md");
+
 // Use Vite's asset URLs for the packaged logo, fonts, styles and script.
 await cp("dist/src/popup/index.html", "dist/popup.html");
