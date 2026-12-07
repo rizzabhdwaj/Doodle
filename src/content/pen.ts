@@ -3,6 +3,7 @@ import { pageKey, workspaceRequest } from "../shared/storage";
 import type { Doodle, PenAnchor, PenPoint, PenStroke, PenStyle, WorkspaceAction } from "../shared/types";
 import { eraserHits, penPath } from "./pen-geometry";
 import { anchorRect, findPenAnchor, relativePoint, resolvePenAnchor } from "./pen-anchor";
+import { watchLayout } from "./layout";
 
 const svgNS = "http://www.w3.org/2000/svg";
 type Draft = Omit<PenStroke, "doodleId" | "createdAt">;
@@ -20,7 +21,6 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
   let saving = false;
   let erasing = false;
   let gesture: Gesture | undefined;
-  let frame: number | undefined;
   let style: PenStyle | undefined;
   let color = "";
   let overlay: ReturnType<typeof mount> | undefined;
@@ -28,7 +28,6 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
   const elements = new Map<string, SVGGElement>();
   const anchors = new Map<string, { element?: Element; origin?: PenPoint }>();
   let anchorsDirty = true;
-  let stopWatching: (() => void) | undefined;
   let recent: { capture: Capture; at: number; points: PenPoint[] } | undefined;
 
   function mount() {
@@ -71,40 +70,81 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
       // The overlays live outside body and are not observed.
       if (records.some(({ type, attributeName }) => type !== "attributes" ||
         attributeName === "id" || attributeName === "src" || attributeName === "alt") ||
-        [...anchors.values()].some(({ element }) => !element?.isConnected)) anchorsDirty = true;
-      return () => paint();
+        records.length && [...anchors.values()].some(({ element }) => !element?.isConnected)) anchorsDirty = true;
+      return measureInk();
     });
     return { host, group, saved, preview, surface, layout, painter: rough.svg(svg) };
   }
 
-  function paint(): void {
-    if (!overlay) return;
-    overlay.group.setAttribute("transform", `translate(${-window.scrollX} ${-window.scrollY})`);
-    positionInk();
+  function schedule(): void { overlay?.layout.schedule(); }
+
+  function measureInk() {
+    const layer = overlay;
+    if (!layer) return;
+    if (anchorsDirty) {
+      anchorsDirty = false;
+      const observed = new Set<Element>();
+      const resolved = new Set<string>();
+      for (const stroke of lastStrokes ?? []) {
+        if (!stroke.anchored) continue;
+        const key = anchorKey(stroke.anchored.anchor);
+        const entry = anchors.get(key);
+        if (!entry || resolved.has(key)) continue;
+        resolved.add(key);
+        entry.element = resolvePenAnchor(stroke.anchored.anchor, entry.element);
+        for (let node = entry.element; node && node !== document.body; node = node.parentElement ?? undefined) {
+          observed.add(node);
+          if (node.previousElementSibling) observed.add(node.previousElementSibling);
+        }
+      }
+      layer.layout.observe(observed);
+    }
+    const { scrollX, scrollY } = window;
+    for (const entry of anchors.values()) {
+      const rect = entry.element && anchorRect(entry.element);
+      entry.origin = rect ? { x: rect.left + scrollX, y: rect.top + scrollY } : undefined;
+    }
+    return () => {
+      const viewport = `translate(${-scrollX} ${-scrollY})`;
+      if (layer.group.getAttribute("transform") !== viewport) layer.group.setAttribute("transform", viewport);
+      for (const stroke of lastStrokes ?? []) {
+        if (!stroke.anchored) continue;
+        const element = elements.get(stroke.id);
+        const origin = anchors.get(anchorKey(stroke.anchored.anchor))?.origin;
+        if (!element) continue;
+        if (origin) {
+          const transform = `translate(${origin.x} ${origin.y})`;
+          if (element.getAttribute("transform") !== transform) element.setAttribute("transform", transform);
+        }
+        // Keep unresolved drawings hidden rather than guessing their positions.
+        const visibility = origin ? "" : "hidden";
+        if (element.style.visibility !== visibility) element.style.visibility = visibility;
+      }
+      paintPreview(layer);
+    };
+  }
+
+  function paintPreview(layer: NonNullable<typeof overlay>): void {
     if (gesture && "draft" in gesture) {
       const { draft } = gesture;
-      overlay.preview.setAttribute("d", penPath(draft.points, draft.smoothing));
-      overlay.preview.setAttribute("stroke", draft.color);
-      overlay.preview.setAttribute("stroke-width", String(draft.strokeWidth));
-      overlay.preview.setAttribute("opacity", String(draft.opacity));
-    } else {
-      overlay.preview.removeAttribute("d");
+      layer.preview.setAttribute("d", penPath(draft.points, draft.smoothing));
+      layer.preview.setAttribute("stroke", draft.color);
+      layer.preview.setAttribute("stroke-width", String(draft.strokeWidth));
+      layer.preview.setAttribute("opacity", String(draft.opacity));
+    } else if (layer.preview.hasAttribute("d")) {
+      layer.preview.removeAttribute("d");
     }
   }
   function render(): void {
     const strokes = view || active ? doodle?.strokes : undefined;
     if (!active && !strokes?.length) {
       if (overlay) {
+        overlay.layout.dispose();
         overlay.host.remove();
         overlay = undefined;
         lastStrokes = undefined;
         anchors.clear();
-        stopWatching?.();
         elements.clear();
-        window.removeEventListener("scroll", schedule, true);
-        window.removeEventListener("resize", schedule);
-        if (frame !== undefined) cancelAnimationFrame(frame);
-        frame = undefined;
       }
       return;
     }
@@ -132,8 +172,7 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
       elements.clear();
       for (const [id, node] of nodes) elements.set(id, node);
       overlay.saved.replaceChildren(...elements.values());
-      if (anchors.size) watchAnchors();
-      else stopWatching?.();
+      overlay.layout.observe([]);
     }
     overlay.surface.hidden = !active;
     overlay.surface.classList.toggle("eraser", erasing);
@@ -206,7 +245,7 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
     overlay!.surface.setPointerCapture(event.pointerId);
     const last = point(event);
     const base = { pointer: event.pointerId, url, id: doodle?.id ?? null, last };
-    if (erasing) positionInk();
+    if (erasing) measureInk();
     gesture = erasing ? { ...base, erased: new Set(), annotations: new Set() } : { ...base, capture: captureAnchor(event, last), draft: {
       ...style, id: crypto.randomUUID(), seed: (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1,
       points: [last], color
@@ -278,7 +317,7 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
         cancelGesture();
         if (doodle || pageChanged) recent = undefined;
         // Release the previous workspace's observers before installing new anchors.
-        stopWatching?.();
+        overlay?.layout.observe([]);
       }
       url = pageUrl;
       doodle = workspace;

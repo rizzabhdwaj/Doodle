@@ -109,11 +109,13 @@ export function drawRoughAnnotations(annotations: RoughTextAnnotation[], opacity
     stroke: options?.strokeWidth === 0 ? "none" : tintOutline(annotation.color, outlineTone),
     lines: [] as { node: SVGGElement; width: number; height: number; x: number; y: number }[]
   }));
+
   const layout = watchLayout(() => {
     // Blend with the page so a marker stroke does not cover the lettering.
     const foreground = getComputedStyle(document.body).color.match(/^rgba?\(([^)]+)/)?.[1].split(/[, ]+/).map(Number);
     const [r, g, b] = foreground ?? [0, 0, 0];
     const blend = r * 0.2126 + g * 0.7152 + b * 0.0722 > 128 ? "screen" : "multiply";
+    // Read geometry before any SVG writes.
     const origin = svg.getBoundingClientRect();
     const geometry = strokes.map(({ ranges, kind }) => joinLineRects(ranges, kind === "underline"));
 
@@ -136,7 +138,11 @@ export function drawRoughAnnotations(annotations: RoughTextAnnotation[], opacity
               { ...sketch, fill: color, stroke, seed });
             if (underline) node.querySelector("path")?.setAttribute("stroke-linecap", "round");
             if (line) line.node.replaceWith(node);
-            else parent.append(node);
+            else {
+              const next = strokes.slice(index + 1).find((entry) =>
+                (entry.kind === "underline") === underline && entry.lines.length);
+              parent.insertBefore(node, next?.lines[0].node ?? null);
+            }
             line = lines[lineIndex] = { node, width, height, x: NaN, y: NaN };
           }
           const x = rect.left - origin.left;
@@ -151,13 +157,15 @@ export function drawRoughAnnotations(annotations: RoughTextAnnotation[], opacity
       });
     };
   });
+
   const observed = new Set<Element>();
   for (const { ranges } of strokes) {
     for (const range of ranges) {
-      for (let element = range.startContainer.parentElement; element && element !== document.body; element = element.parentElement) {
-        if (observed.has(element)) break;
-        observed.add(element);
-        if (element.previousElementSibling) observed.add(element.previousElementSibling);
+      for (const end of [range.startContainer, range.endContainer]) {
+        for (let element = end.parentElement; element && element !== document.body; element = element.parentElement) {
+          observed.add(element);
+          if (element.previousElementSibling) observed.add(element.previousElementSibling);
+        }
       }
     }
   }

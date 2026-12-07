@@ -22,11 +22,11 @@ function update(): void {
     const write = measure(batch);
     if (write) writes.push(() => { if (listeners.has(measure)) write(); });
   }
-  for (const write of writes) write();
   for (const target of transitions) {
     if (!target.isConnected || !target.getAnimations().some((animation) =>
       "transitionProperty" in animation && (animation.pending || animation.playState === "running"))) transitions.delete(target);
   }
+  for (const write of writes) write();
   if (transitions.size) schedule();
 }
 
@@ -89,7 +89,7 @@ export function watchLayout(measure: Measure) {
     nodes = next;
   }
   schedule();
-  return { observe, dispose() {
+  return { observe, schedule, dispose() {
     if (!listeners.delete(measure)) return;
     observe([]);
     if (!listeners.size) { cleanup?.(); cleanup = undefined; }

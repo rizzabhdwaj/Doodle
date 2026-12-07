@@ -15,7 +15,6 @@ export function createMarkEditor(reanchor: () => void) {
   let marks = new Map<string, AnchoredMark>();
   let opened: { id: string; revision: number; focus: boolean } | undefined;
   let url = "";
-  let frame: number | undefined;
   let timer: number | undefined;
   let layoutChanged = false;
 
@@ -121,14 +120,9 @@ export function createMarkEditor(reanchor: () => void) {
     document.addEventListener("visibilitychange", visibility);
     const layout = watchLayout((records) => {
       if (records.some(({ type }) => type !== "attributes")) layoutChanged = true;
-      return () => {
-        if (frame !== undefined) cancelAnimationFrame(frame);
-        place();
-      };
+      return measure();
     });
     return { host, root, editor, layout, buttons: new Map<string, HTMLButtonElement>(), dispose() {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = undefined;
       layoutChanged = false;
       layout.dispose();
       host.remove();
@@ -163,57 +157,63 @@ export function createMarkEditor(reanchor: () => void) {
   }
 
   function schedule(): void {
-    frame ??= requestAnimationFrame(place);
+    layer?.layout.schedule();
   }
 
-  function place(): void {
-    frame = undefined;
+  function measure() {
     if (layoutChanged) {
       layoutChanged = false;
-      reanchor();
+      return reanchor;
     }
-    if (!layer) return;
+    const current = layer;
+    if (!current) return;
     const vv = window.visualViewport;
     const viewport = { left: vv?.offsetLeft ?? 0, top: vv?.offsetTop ?? 0,
       width: vv?.width ?? window.innerWidth, height: vv?.height ?? window.innerHeight };
     const view = { left: viewport.left, top: viewport.top, right: viewport.left + viewport.width, bottom: viewport.top + viewport.height };
-    const origin = layer.host.getBoundingClientRect();
+    const origin = current.host.getBoundingClientRect();
     let editorAnchor: { left: number; top: number; bottom: number } | undefined;
     let selected: Range | undefined;
-    for (const [id, { range, passage }] of marks) {
-      const button = layer.buttons.get(id)!;
+    const buttons = Array.from(marks, ([id, { range, passage }]) => {
+      const button = current.buttons.get(id)!;
       const rects = Array.from(range.getClientRects()).filter(({ width, height }) => width > 0 && height > 0);
       const rect = rects[rects.length - 1];
-      if (!rect) {
-        button.hidden = true;
-        continue;
-      }
+      if (!rect) return { button };
       const clip = textClip(range);
       const box = bookmarkPosition(rect);
       if (rect.right < clip.left || rect.right > clip.right || !intersects(rect, clip) || !intersects(box, view)) {
-        button.hidden = true;
-        continue;
+        return { button };
       }
       // Range rectangles and the viewport use client coordinates; CSS offsets
       // are relative to the fixed annotation layer.
-      Object.assign(button.style, { left: `${box.left - origin.left}px`, top: `${box.top - origin.top}px` });
-      button.hidden = false;
-      button.setAttribute("aria-expanded", String(opened?.id === id));
       if (opened?.id === id) { editorAnchor = box; selected = passage; }
-    }
-    const editor = layer.editor;
-    editor.hidden = !editorAnchor;
-    if (!opened || !editorAnchor) return;
-    const width = Math.max(1, Math.min(252, viewport.width - 16));
-    editor.style.width = `${width}px`;
-    editor.style.height = "0px";
-    const height = Math.max(1, Math.min(Math.max(40, editor.scrollHeight + 4), 200, viewport.height - 16));
-    const { left, top } = notePosition(editorAnchor, viewport, width, height, selected ? Array.from(selected.getClientRects()) : []);
-    Object.assign(editor.style, { left: `${left - origin.left}px`, top: `${top - origin.top}px`, height: `${height}px` });
-    if (opened.focus) {
-      opened.focus = false;
-      editor.focus({ preventScroll: true });
-    }
+      return { button, box, expanded: String(opened?.id === id) };
+    });
+    const passageRects = selected ? Array.from(selected.getClientRects()) : [];
+    return () => {
+      for (const { button, box, expanded } of buttons) {
+        if (button.hidden !== !box) button.hidden = !box;
+        if (!box) continue;
+        const left = `${box.left - origin.left}px`;
+        const top = `${box.top - origin.top}px`;
+        if (button.style.left !== left) button.style.left = left;
+        if (button.style.top !== top) button.style.top = top;
+        if (button.getAttribute("aria-expanded") !== expanded) button.setAttribute("aria-expanded", expanded);
+      }
+      const editor = current.editor;
+      editor.hidden = !editorAnchor;
+      if (!opened || !editorAnchor) return;
+      const width = Math.max(1, Math.min(252, viewport.width - 16));
+      editor.style.width = `${width}px`;
+      editor.style.height = "0px";
+      const height = Math.max(1, Math.min(Math.max(40, editor.scrollHeight + 4), 200, viewport.height - 16));
+      const { left, top } = notePosition(editorAnchor, viewport, width, height, passageRects);
+      Object.assign(editor.style, { left: `${left - origin.left}px`, top: `${top - origin.top}px`, height: `${height}px` });
+      if (opened.focus) {
+        opened.focus = false;
+        editor.focus({ preventScroll: true });
+      }
+    };
   }
 
   return {
