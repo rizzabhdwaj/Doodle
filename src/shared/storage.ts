@@ -142,7 +142,7 @@ export function createWorkspaceStore(storage: PageStorage, getColor: () => Promi
         const edit: TextEdit = { kind: "text", removed: [], hidden: [] };
         target.annotations.forEach((item, index) => {
           if (!ids.has(item.id)) return;
-          if (item.kind === "highlight") edit.removed!.push({ index, annotation: item });
+          if (item.kind === "highlight" || item.kind === "underline") edit.removed!.push({ index, annotation: item });
           if (item.kind === "mark" && !item.highlightHidden) {
             edit.hidden!.push({ id: item.id, before: item.highlightHidden });
           }

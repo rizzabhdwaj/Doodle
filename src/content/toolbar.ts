@@ -6,12 +6,13 @@ export const tools = ["select", "highlight", "underline", "pen", "mark", "eraser
 export type Tool = typeof tools[number];
 export const toolbarPositionKey = "annotationToolbarPosition";
 
-const icons: Record<Tool | "drag" | "undo" | "redo" | "close", string> = {
+const icons: Record<Tool | "drag" | "undo" | "redo" | "close" | "unhighlight", string> = {
   select: "M5 3l13 9-6 .8-2.4 5.2z", highlight: "M4 15l9-10 5 4-9 10H4z M4 19h15",
   underline: "M6 4v6a5 5 0 0 0 10 0V4 M4 19q7-1 15 0", pen: "M5 16l10-11 4 4-11 10-4 1z M13 7l4 4",
   mark: "M6 4l11-.3-.4 15-5-3.9L6 19z", eraser: "M3 14L13 4l7 7-8 8H8z M8 9l8 8",
   drag: "M7 6l2 .2m4 -.2l2 .2M7 11l2 .2m4 -.2l2 .2M7 16l2 .2m4 -.2l2 .2", undo: "M9 6l-5 4 5 4 M4 10h9q7 0 6 7",
-  redo: "M14 6l5 4-5 4 M19 10h-9q-7 0-6 7", close: "M5 5l13 13M18 5L5 18"
+  redo: "M14 6l5 4-5 4 M19 10h-9q-7 0-6 7", close: "M5 5l13 13M18 5L5 18",
+  unhighlight: "M4 15l9-10 5 4-9 10H4z M3 4l16 15"
 };
 
 interface ToolbarState {
@@ -27,6 +28,7 @@ interface ToolbarState {
 
 export function mountToolbar(events: {
   tool(tool: Tool): void;
+  unhighlight(): void;
   color(color: string): void;
   width(width: number): void;
   history(undo: boolean): void;
@@ -115,6 +117,7 @@ export function mountToolbar(events: {
     mark.append(rough.svg(mark).path("M2 2.7 Q9 .8 18 2.5 L13 3.1", { ...sketch, stroke: "currentColor",
       strokeWidth: 1.25, maxRandomnessOffset: .5, seed: 31 + i }));
     control.append(mark);
+    if (tool === "highlight") button("unhighlight", "Unhighlight selected text", events.unhighlight);
     return control;
   });
   separator(103);

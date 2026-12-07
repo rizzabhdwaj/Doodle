@@ -33,9 +33,10 @@ The toolbar’s show/hide control changes Doodle View without deleting annotatio
 - To attach a note, select text and choose **Doodle → Mark**. The matching
   bookmark opens a plain-text note editor. Type to save automatically, then click
   outside or press **Esc** to close it. Click the bookmark to reopen it.
-- Marks reuse existing highlight color on covered text. Select an entire
-  highlight and choose **Doodle → Unhighlight** to remove the color and keep
-  any attached Mark notes.
+- Marks reuse existing highlight color on covered text. In **Select** mode,
+  select the full highlighted or underlined passage and click **Unhighlight**
+  on the toolbar (or choose **Doodle → Unhighlight** in the right-click menu).
+  Any attached Mark notes are kept.
 - Marks retain their original color and appearance. If the original text and
   its surroundings can no longer be found, the Mark remains stored in its Doodle.
 - Doodles and the active layer are stored locally by URL, shared by tabs showing

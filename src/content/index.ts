@@ -1,7 +1,7 @@
 import { DOODLE_VIEW_KEY, HIGHLIGHT_COLOR_KEY, getDoodleView, getHighlightAppearance, getHighlightColor, getPenSettings } from "../shared/settings";
 import { pageKey, workspaceRequest } from "../shared/storage";
 import type { AnnotationKind, Doodle, PenPoint, PenStyle } from "../shared/types";
-import { renderTextAnnotations, selectedHighlightIds, selectorFromRange } from "./highlighter";
+import { renderTextAnnotations, selectedUnhighlightIds, selectorFromRange } from "./highlighter";
 import { createPen } from "./pen";
 import { createMarkEditor } from "./mark-editor";
 import { eraserHits } from "./pen-geometry";
@@ -79,6 +79,12 @@ async function openToolbar(next: Tool = "select"): Promise<void> {
     penStyle = settings.pen;
     width ||= penStyle.strokeWidth;
     toolbar = mountToolbar({ tool: chooseTool, color: setColor,
+      unhighlight: () => {
+        toolbar?.status("");
+        void unhighlightSelection(true).then((removed) => {
+          if (!removed) toolbar?.status("In Select mode, select a full highlight or underline, then click Unhighlight.");
+        }).catch(report);
+      },
       width: (value) => { width = value; applyTool(tool); },
       history: (undo) => { toolbar?.status(""); void pen.history(undo ? "pen-undo" : "pen-redo"); },
       visibility: () => { void chrome.storage.local.set({ [DOODLE_VIEW_KEY]: !viewEnabled }).catch(report); },
@@ -231,11 +237,34 @@ async function unhighlightSelection(remove: boolean): Promise<boolean> {
   if (!view || pageKey(url) !== pageKey(location.href)) return false;
   const doodle = state.doodles.find(({ id }) => id === state.activeId);
   if (!doodle) return false;
-  const ids = selectedHighlightIds(range, doodle.annotations, appearance);
+  const ids = selectedUnhighlightIds(range, doodle.annotations, appearance);
   if (!ids.length) return false;
   if (remove) await workspaceRequest(url, { kind: "unhighlight", doodleId: doodle.id, ids });
   return true;
 }
+
+async function toggleToolbar(): Promise<void> {
+  if (toolbar) closeToolbar();
+  else await openToolbar();
+}
+
+let lastShortcut: { source: "browser" | "page"; time: number } | undefined;
+function toggleToolbarShortcut(source: "browser" | "page"): Promise<void> | undefined {
+  const time = performance.now();
+  if (lastShortcut && lastShortcut.source !== source && time - lastShortcut.time < 300) return;
+  lastShortcut = { source, time };
+  return toggleToolbar();
+}
+
+// Some browsers also deliver the default chord to the page. Use it only
+// when the extension command is still assigned to that chord.
+window.addEventListener("keydown", (event) => {
+  if (!event.isTrusted || event.repeat || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey ||
+    event.key.toLowerCase() !== "d") return;
+  void chrome.runtime.sendMessage({ type: "DOODLE_CHECK_DEFAULT_TOOLBAR_SHORTCUT" }).then((assigned) => {
+    if (assigned === true) return toggleToolbarShortcut("page");
+  }).catch(report);
+}, true);
 
 chrome.runtime.onMessage.addListener(
   (message: { type: string }, _sender, sendResponse) => {
@@ -245,7 +274,8 @@ chrome.runtime.onMessage.addListener(
     }
     if (message?.type === "DOODLE_TOOLBAR_STATUS") { sendResponse({ visible: !!toolbar }); return; }
     const textShortcut = async (next: TextTool) => { if (toolbar) applyTool(next); await annotateSelection(next); };
-    const action = message?.type === "DOODLE_TOGGLE_TOOLBAR" ? async () => { if (toolbar) closeToolbar(); else await openToolbar(); } :
+    const action = message?.type === "DOODLE_TOGGLE_TOOLBAR" ? toggleToolbar :
+      message?.type === "DOODLE_TOOLBAR_COMMAND" ? async () => { await toggleToolbarShortcut("browser"); } :
       message?.type === "DOODLE_TOGGLE_PEN" ? () => openToolbar(tool === "pen" ? "select" : "pen") :
       message?.type === "DOODLE_HIGHLIGHT_SELECTION" ? () => textShortcut("highlight") :
       message?.type === "DOODLE_UNHIGHLIGHT_SELECTION" ? () => unhighlightSelection(true) :

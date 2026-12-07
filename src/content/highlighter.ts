@@ -123,19 +123,20 @@ function resolveTextAnnotations(text: string, annotations: Annotation[], appeara
   return resolved;
 }
 
-export function selectedHighlightIds(range: Range, annotations: Annotation[], appearance: HighlightAppearance): string[] {
+export function selectedUnhighlightIds(range: Range, annotations: Annotation[], appearance: HighlightAppearance): string[] {
   const index = indexText();
   const selection = selectorFromRange(range, index);
   if (selection?.start === undefined) return [];
   const start = selection.start;
   const end = start + selection.exact.length;
   const resolved = resolveTextAnnotations(index.text, annotations, appearance);
-  const completeHighlight = resolved.some((item) => item.annotation.kind !== "underline" &&
-    item.start === start && item.end === end && item.paint.length === 1 && item.paint[0].start === start && item.paint[0].end === end);
-  if (!completeHighlight) return [];
+  const complete = resolved.filter((item) => item.start === start && item.end === end &&
+    item.paint.length === 1 && item.paint[0].start === start && item.paint[0].end === end);
+  const removesHighlight = complete.some(({ annotation }) => annotation.kind !== "underline");
   // Hide any enclosed Mark fills too, so they don't reappear when their backing highlight is removed.
-  return resolved.filter((item) => item.annotation.kind === "mark" ? item.start >= start && item.end <= end :
-    item.annotation.kind === "highlight" && item.start === start && item.end === end).map(({ annotation }) => annotation.id);
+  return resolved.filter((item) => item.annotation.kind === "underline" ? complete.includes(item) :
+    removesHighlight && (item.annotation.kind === "mark" ? item.start >= start && item.end <= end :
+      item.start === start && item.end === end)).map(({ annotation }) => annotation.id);
 }
 
 export function renderTextAnnotations(annotations: Annotation[], appearance: HighlightAppearance,

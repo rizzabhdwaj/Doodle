@@ -83,5 +83,19 @@ test("eraser catches a fast cursor crossing between samples without erasing dist
   assert.ok(eraserHits(ink, { x: 50, y: 1050 }, { x: 150, y: 1050 }, 7));
   assert.equal(eraserHits(ink, { x: 50, y: 900 }, { x: 150, y: 900 }, 7), false);
   assert.ok(eraserHits([ink[0]], { x: 106, y: 1000 }, { x: 106, y: 1000 }, 7));
-  assert.match(penPath([ink[0], ink[1], { x: 140, y: 1140 }], true), /^M100 1000Q.+L140 1140$/);
+});
+
+test("pen curves damp small sideways jitter while keeping endpoints and sharp corners", () => {
+  const first = { x: 0, y: 0 };
+  const last = { x: 10, y: 0 };
+  const noisy = [first, { x: 5, y: .6 }, last];
+  const curve = penPath(noisy, true);
+  assert.match(curve, /^M0 0.*Q5 (0\.\d+) .*L10 0$/);
+  assert.ok(Number(curve.match(/Q5 ([\d.]+)/)[1]) < .6);
+  assert.deepEqual(noisy[1], { x: 5, y: .6 });
+  assert.equal(penPath(noisy, false), "M0 0L5 0.6L10 0");
+
+  const smallLetter = [first, { x: .6, y: 0 }, { x: .6, y: 1 }, { x: 0, y: 1 }];
+  assert.equal(penPath(smallLetter, true), penPath(smallLetter, false));
+  assert.equal(penPath([first], true), "M0 0L0 0");
 });

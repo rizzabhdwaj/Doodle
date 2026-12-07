@@ -199,6 +199,13 @@ void (async () => {
     tabId = tab.id;
     if (tabId !== undefined) {
       toolbarButton.disabled = false;
+      void chrome.commands.getAll().then((commands) => {
+        const shortcut = commands.find(({ name }) => name === "toggle-toolbar")?.shortcut;
+        const label = document.querySelector<HTMLElement>("#toolbar-shortcut")!;
+        label.textContent = shortcut || "No shortcut assigned. Set one in your browser’s extension shortcuts.";
+        label.hidden = false;
+        toolbarButton.setAttribute("aria-describedby", label.id);
+      }).catch(() => {});
       void chrome.tabs.sendMessage(tabId, { type: "DOODLE_TOOLBAR_STATUS" }, { frameId: 0 }).then((result) => {
         if (result?.visible && !toolbarButton.disabled) toolbarLabel.textContent = "Close annotation toolbar";
       }).catch(() => {});

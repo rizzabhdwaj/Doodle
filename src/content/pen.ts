@@ -1,4 +1,3 @@
-import rough from "roughjs";
 import { pageKey, workspaceRequest } from "../shared/storage";
 import type { Doodle, PenAnchor, PenPoint, PenStroke, PenStyle, WorkspaceAction } from "../shared/types";
 import { eraserHits, penPath } from "./pen-geometry";
@@ -21,6 +20,7 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
   let saving = false;
   let erasing = false;
   let gesture: Gesture | undefined;
+  let pendingInk: Extract<Gesture, { draft: Draft }> | undefined;
   let style: PenStyle | undefined;
   let color = "";
   let overlay: ReturnType<typeof mount> | undefined;
@@ -73,7 +73,7 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
         records.length && [...anchors.values()].some(({ element }) => !element?.isConnected)) anchorsDirty = true;
       return measureInk();
     });
-    return { host, group, saved, preview, surface, layout, painter: rough.svg(svg) };
+    return { host, group, saved, preview, surface, layout, previewDraft: undefined as Draft | undefined, previewSamples: 0 };
   }
 
   function schedule(): void { overlay?.layout.schedule(); }
@@ -125,14 +125,24 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
   }
 
   function paintPreview(layer: NonNullable<typeof overlay>): void {
-    if (gesture && "draft" in gesture) {
-      const { draft } = gesture;
-      layer.preview.setAttribute("d", penPath(draft.points, draft.smoothing));
-      layer.preview.setAttribute("stroke", draft.color);
-      layer.preview.setAttribute("stroke-width", String(draft.strokeWidth));
-      layer.preview.setAttribute("opacity", String(draft.opacity));
+    const preview = gesture && "draft" in gesture ? gesture : pendingInk;
+    if (preview && !elements.has(preview.draft.id)) {
+      const { draft, capture } = preview;
+      if (layer.previewDraft === draft && layer.previewSamples === draft.points.length) return;
+      if (layer.previewDraft !== draft) {
+        layer.preview.setAttribute("stroke", draft.color);
+        layer.preview.setAttribute("stroke-width", String(draft.strokeWidth));
+        layer.preview.setAttribute("opacity", String(draft.opacity));
+        if (capture) layer.preview.setAttribute("transform", `translate(${capture.origin.x} ${capture.origin.y})`);
+        else layer.preview.removeAttribute("transform");
+      }
+      const points = capture ? draft.points.map((point) => relativePoint(point, capture.origin)) : draft.points;
+      layer.preview.setAttribute("d", penPath(points, draft.smoothing));
+      layer.previewDraft = draft;
+      layer.previewSamples = draft.points.length;
     } else if (layer.preview.hasAttribute("d")) {
       layer.preview.removeAttribute("d");
+      layer.previewDraft = undefined;
     }
   }
   function render(): void {
@@ -156,12 +166,14 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
       const nodes = (strokes ?? []).map((stroke) => {
         let element = elements.get(stroke.id);
         if (!element) {
-          const { points, smoothing, color: ink, strokeWidth, opacity, seed, roughness, bowing, disableMultiStroke } = stroke;
-          element = overlay!.painter.path(penPath(stroke.anchored?.points ?? points, smoothing), {
-            stroke: ink, strokeWidth, seed, roughness, bowing, disableMultiStroke,
-            // Preserve the continuous smoothed path, including short taps.
-            preserveVertices: true
-          });
+          const { points, smoothing, color: ink, strokeWidth, opacity } = stroke;
+          element = document.createElementNS(svgNS, "g");
+          const path = document.createElementNS(svgNS, "path");
+          path.setAttribute("d", penPath(stroke.anchored?.points ?? points, smoothing));
+          path.setAttribute("fill", "none");
+          path.setAttribute("stroke", ink);
+          path.setAttribute("stroke-width", String(strokeWidth));
+          element.append(path);
           element.setAttribute("opacity", String(opacity));
           if (stroke.anchored) element.style.visibility = "hidden";
         }
@@ -172,6 +184,8 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
       elements.clear();
       for (const [id, node] of nodes) elements.set(id, node);
       overlay.saved.replaceChildren(...elements.values());
+      // Anchored ink is revealed in the layout pass, then replaces its preview.
+      if (!pendingInk?.capture) paintPreview(overlay);
       overlay.layout.observe([]);
     }
     overlay.surface.hidden = !active;
@@ -195,11 +209,11 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
     return { x: Math.round((event.clientX + window.scrollX) * 10) / 10, y: Math.round((event.clientY + window.scrollY) * 10) / 10 };
   }
 
-  function sample(next: PenPoint): void {
+  function sample(next: PenPoint, finishing = false): void {
     if (!gesture) return;
     if ("draft" in gesture) {
       const points = gesture.draft.points;
-      if (Math.hypot(next.x - gesture.last.x, next.y - gesture.last.y) < 1.2) return;
+      if (Math.hypot(next.x - gesture.last.x, next.y - gesture.last.y) < (finishing ? .25 : .45)) return;
       if (points.length >= 4096) gesture.draft.points = points.filter((_, i) => i % 2 === 0);
       gesture.draft.points.push(next);
       schedule();
@@ -265,10 +279,11 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
     if (gesture?.pointer !== event.pointerId) return;
     event.preventDefault();
     event.stopPropagation();
-    sample(point(event));
+    sample(point(event), true);
     const completed = gesture;
     gesture = undefined;
     if ("draft" in completed) {
+      pendingInk = completed;
       if (completed.capture) {
         const { anchor, origin } = completed.capture;
         const points = completed.draft.points.map((point) => relativePoint(point, origin));
@@ -291,6 +306,7 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
       report(error);
     } finally {
       saving = false;
+      pendingInk = undefined;
       cancelGesture();
       render();
     }
@@ -315,6 +331,7 @@ export function createPen(refresh: () => Promise<void>, hitText: (from: PenPoint
       const pageChanged = url && pageKey(url) !== pageKey(pageUrl);
       if (doodle?.id !== workspace?.id || pageChanged) {
         cancelGesture();
+        if (doodle || pageChanged) pendingInk = undefined;
         if (doodle || pageChanged) recent = undefined;
         // Release the previous workspace's observers before installing new anchors.
         overlay?.layout.observe([]);

@@ -111,11 +111,21 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   });
 });
 
-chrome.commands.onCommand.addListener((command) => {
+chrome.commands.onCommand.addListener((command, tab) => {
   if (command !== "toggle-toolbar") return;
-  void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-    if (tab?.id !== undefined) return chrome.tabs.sendMessage(tab.id, { type: "DOODLE_TOGGLE_TOOLBAR" }, { frameId: 0 });
-  }).catch(() => {});
+  void (async () => {
+    const tabId = tab?.id ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id;
+    if (tabId !== undefined) await chrome.tabs.sendMessage(tabId, { type: "DOODLE_TOOLBAR_COMMAND" }, { frameId: 0 });
+  })().catch(() => {});
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type !== "DOODLE_CHECK_DEFAULT_TOOLBAR_SHORTCUT" || sender.frameId !== 0) return;
+  void chrome.commands.getAll().then((commands) => {
+    const shortcut = commands.find(({ name }) => name === "toggle-toolbar")?.shortcut;
+    sendResponse(shortcut?.toLowerCase().split("+").sort().join("+") === "alt+d+shift");
+  }, () => sendResponse(false));
+  return true;
 });
 
 const workspace = createWorkspaceStore({
