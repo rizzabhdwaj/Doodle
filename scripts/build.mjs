@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir } from "node:fs/promises";
 import { build } from "vite";
 
 const target = process.argv[2] ?? "chrome";
@@ -28,10 +28,7 @@ for (const entry of ["content", "background"]) {
 await mkdir("dist", { recursive: true });
 await cp(manifestPath, "dist/manifest.json");
 await cp("config/highlight-colors.json", "dist/highlight-colors.json");
+await cp("node_modules/@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2", "dist/patrick-hand.woff2");
 
-let html = await readFile("src/popup/index.html", "utf8");
-html = html.replace(
-  'src="./main.ts"',
-  'src="./assets/popup.js"'
-);
-await writeFile("dist/popup.html", html);
+// Use Vite's asset URLs for the packaged logo, fonts, styles and script.
+await cp("dist/src/popup/index.html", "dist/popup.html");

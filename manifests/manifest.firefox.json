@@ -9,7 +9,7 @@
   },
   "host_permissions": ["<all_urls>"],
   "web_accessible_resources": [
-    { "resources": ["highlight-colors.json"], "matches": ["<all_urls>"] }
+    { "resources": ["highlight-colors.json", "patrick-hand.woff2"], "matches": ["<all_urls>"] }
   ],
   "browser_specific_settings": {
     "gecko": {

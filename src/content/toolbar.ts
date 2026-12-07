@@ -1,4 +1,6 @@
 import rough from "roughjs";
+import { drawing, sketch } from "../shared/sketch-ui";
+import { watchTheme } from "../shared/theme";
 
 export const tools = ["select", "highlight", "underline", "pen", "mark", "eraser"] as const;
 export type Tool = typeof tools[number];
@@ -11,16 +13,6 @@ const icons: Record<Tool | "drag" | "undo" | "redo" | "close", string> = {
   drag: "M7 6l2 .2m4 -.2l2 .2M7 11l2 .2m4 -.2l2 .2M7 16l2 .2m4 -.2l2 .2", undo: "M9 6l-5 4 5 4 M4 10h9q7 0 6 7",
   redo: "M14 6l5 4-5 4 M19 10h-9q-7 0-6 7", close: "M5 5l13 13M18 5L5 18"
 };
-
-const sketch = { roughness: .7, bowing: .5, strokeWidth: 1.2, disableMultiStroke: true, fillStyle: "solid" };
-
-function drawing(viewBox: string, className = "") {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", viewBox);
-  svg.setAttribute("aria-hidden", "true");
-  if (className) svg.setAttribute("class", className);
-  return svg;
-}
 
 interface ToolbarState {
   tool: Tool;
@@ -50,7 +42,7 @@ export function mountToolbar(events: {
     .panel{--paper:#FAF7ED;--ink:#49443C;--edge:#A59A87;position:relative;
       border-radius:10px;box-sizing:border-box;max-width:calc(100vw - 12px);
       background:var(--paper);color:var(--ink);color-scheme:light;font:12px system-ui,sans-serif;user-select:none}
-    @media(prefers-color-scheme:dark){.panel{--paper:#232427;--ink:#DDD9D0;--edge:#77736B;color-scheme:dark}}
+    .panel[data-theme=dark]{--paper:#232427;--ink:#DDD9D0;--edge:#77736B;color-scheme:dark}
     .contents{box-sizing:border-box;max-height:inherit;overflow:auto;padding:6px 7px}
     .row{display:flex;align-items:center;gap:2px;width:max-content;min-width:100%;box-sizing:border-box}
     .top{padding-bottom:3px}
@@ -75,6 +67,7 @@ export function mountToolbar(events: {
   root.adoptedStyleSheets = [css];
   const panel = document.createElement("div");
   panel.className = "panel";
+  const theme = watchTheme(panel);
   panel.setAttribute("role", "group");
   panel.setAttribute("aria-label", "Doodle annotation toolbar");
   root.append(panel);
@@ -277,6 +270,7 @@ export function mountToolbar(events: {
     },
     status(message: string) { status.textContent = message; status.hidden = !message; },
     dispose() {
+      theme.dispose();
       resize.disconnect();
       window.removeEventListener("resize", place);
       window.visualViewport?.removeEventListener("resize", place);

@@ -5,9 +5,23 @@ import type { AnchoredMark } from "./highlighter";
 import { bookmarkPosition, bookmarkSize, intersects, notePosition } from "./mark-position";
 import { seedFor, textClip } from "./rough-highlights";
 import { watchLayout } from "./layout";
+import { drawing, sketch } from "../shared/sketch-ui";
+import { watchTheme } from "../shared/theme";
 
 interface Draft { url: string; mark: MarkAnnotation; note: string; revision: number; saving?: boolean }
 const svgNS = "http://www.w3.org/2000/svg";
+const noteFont = '16px "Doodle Patrick Hand", cursive, sans-serif';
+let noteFontLoad: Promise<void> | undefined;
+let noteFontReady = false;
+
+function loadNoteFont(): Promise<void> {
+  return noteFontLoad ??= fetch(chrome.runtime.getURL("patrick-hand.woff2")).then(async (response) => {
+    if (!response.ok) return;
+    const face = new FontFace("Doodle Patrick Hand", await response.arrayBuffer());
+    document.fonts.add(await face.load());
+    noteFontReady = true;
+  }).catch(() => { /* Keep the fallback font if the bundled font cannot load. */ });
+}
 
 export function createMarkEditor(reanchor: () => void) {
   const drafts = new Map<string, Draft>();
@@ -49,7 +63,7 @@ export function createMarkEditor(reanchor: () => void) {
   function close(restoreFocus = false): void {
     const button = opened && layer?.buttons.get(opened.id);
     opened = undefined;
-    if (layer) layer.editor.hidden = true;
+    if (layer) layer.note.hidden = true;
     flush();
     if (restoreFocus) button?.focus({ preventScroll: true });
   }
@@ -69,7 +83,8 @@ export function createMarkEditor(reanchor: () => void) {
     const draft = drafts.get(id);
     opened = { id, revision: draft?.revision ?? mark.noteRevision, focus: true };
     layer.editor.value = draft?.note ?? mark.note;
-    layer.editor.style.setProperty("--mark-color", mark.color);
+    layer.note.style.setProperty("--mark-color", mark.color);
+    if (!noteFontReady) void loadNoteFont().then(schedule);
     schedule();
   }
 
@@ -79,23 +94,29 @@ export function createMarkEditor(reanchor: () => void) {
     const root = host.attachShadow({ mode: "open" });
     const css = new CSSStyleSheet();
     css.replaceSync(`
-      button, textarea { position: absolute; box-sizing: border-box; pointer-events: auto; }
+      button, .note { position: absolute; box-sizing: border-box; pointer-events: auto; }
       [hidden] { display: none !important; }
       button { appearance: none; display: grid; place-items: center; padding: 0; width: ${bookmarkSize.width}px; height: ${bookmarkSize.height}px; border: 0; background: transparent; cursor: pointer; }
       button svg { width: 100%; height: 100%; }
       .bookmark-paint { filter: drop-shadow(0 0 .45px #211b18) drop-shadow(0 0 .35px #fff9ee); }
       .bookmark-fill { fill-opacity: .12; }
       button:hover .bookmark-fill, button:focus-visible .bookmark-fill { fill-opacity: .27; }
-      textarea { z-index: 1; resize: none; margin: 0; padding: 7px 9px; min-height: 0; white-space: pre-wrap; overflow: auto;
-        border: 2px solid var(--mark-color); border-radius: 9px 6px 8px 5px / 6px 10px 5px 8px;
-        background: #fffaf2; color: #302820; font: 14px/1.4 system-ui, sans-serif; color-scheme: light dark; outline: none; }
-      @media (prefers-color-scheme: dark) { textarea { background: #302820; color: #fff2df; } }
+      .note { --paper: #FAF7ED; --ink: #49443C; z-index: 1; color: var(--ink); color-scheme: light; }
+      .note[data-theme=dark] { --paper: #232427; --ink: #DDD9D0; color-scheme: dark; }
+      textarea { appearance: none; display: block; box-sizing: border-box; resize: none; margin: 0; padding: 6px 7px;
+        min-height: 0; white-space: pre-wrap; overflow: auto; border: 0; outline: none;
+        border-radius: 6px 4px 5px 3px / 4px 6px 3px 5px;
+        background: color-mix(in srgb, var(--paper) 97%, var(--mark-color)); color: inherit; font: ${noteFont}; line-height: 1.25; }
+      textarea::placeholder { color: color-mix(in srgb, var(--ink) 79%, var(--paper)); opacity: 1; }
+      .note-edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+        color: var(--mark-color); opacity: .55; stroke-linecap: round; stroke-linejoin: round; }
+      .note:focus-within .note-edge { color: color-mix(in srgb, var(--ink) 55%, var(--mark-color)); opacity: .85; }
+      @media (forced-colors: active) { textarea:focus-visible { outline: 1px solid Highlight; outline-offset: -2px; } }
     `);
     root.adoptedStyleSheets = [css];
     const editor = document.createElement("textarea");
     editor.placeholder = "Your thoughts...";
     editor.setAttribute("aria-label", "Mark note");
-    editor.hidden = true;
     editor.addEventListener("input", () => {
       const mark = opened && marks.get(opened.id)?.mark;
       if (!opened || !mark) return;
@@ -106,7 +127,48 @@ export function createMarkEditor(reanchor: () => void) {
       timer = window.setTimeout(flush, 160);
       schedule();
     });
-    root.append(editor);
+    const note = document.createElement("div");
+    note.className = "note";
+    note.hidden = true;
+    const edge = drawing("0 0 1 1", "note-edge");
+    note.append(editor, edge);
+    root.append(note);
+    const theme = watchTheme(note);
+    const textMeasure = document.createElement("canvas").getContext("2d");
+    let sizing: { text: string; maxWidth: number; maxHeight: number; fontReady: boolean; width: number; height: number } | undefined;
+    let edgeKey = "";
+
+    function fitNote(id: string, maxWidth: number, maxHeight: number) {
+      const text = editor.value || editor.placeholder;
+      if (!sizing || sizing.text !== text || sizing.maxWidth !== maxWidth || sizing.maxHeight !== maxHeight || sizing.fontReady !== noteFontReady) {
+        let longest = 0;
+        if (textMeasure) {
+          textMeasure.font = noteFont;
+          for (const line of text.split("\n")) longest = Math.max(longest, textMeasure.measureText(line.replaceAll("\t", "        ")).width);
+        }
+        const width = Math.min(maxWidth, Math.max(96, Math.ceil(longest) + 18));
+        const scrollTop = editor.scrollTop;
+        editor.style.width = `${width}px`;
+        editor.style.height = "0px";
+        const height = Math.min(maxHeight, Math.max(32, editor.scrollHeight));
+        editor.style.height = `${height}px`;
+        editor.scrollTop = scrollTop;
+        sizing = { text, maxWidth, maxHeight, fontReady: noteFontReady, width, height };
+      }
+      const { width, height } = sizing;
+      const key = `${id}:${width}:${height}`;
+      if (edgeKey !== key) {
+        edgeKey = key;
+        edge.setAttribute("viewBox", `0 0 ${width} ${height}`);
+        edge.replaceChildren(...(width < 12 || height < 12 ? [] : [rough.svg(edge).path(
+          `M6 1.5 L${width - 6} 1.4 Q${width - 1.5} 1.4 ${width - 1.4} 5 L${width - 1.5} ${height - 5}
+           Q${width - 1.5} ${height - 1.5} ${width - 5} ${height - 1.5} L5 ${height - 1.5}
+           Q1.5 ${height - 1.5} 1.6 ${height - 5} L1.5 6 Q1.5 1.6 6 1.5 Z`,
+          { ...sketch, stroke: "currentColor", strokeWidth: .9, bowing: .12, maxRandomnessOffset: .5, seed: seedFor(id) }
+        )]));
+      }
+      return sizing;
+    }
     for (const type of ["click", "dblclick", "pointerdown", "pointerup", "mousedown", "mouseup", "contextmenu", "keyup", "keypress"]) {
       host.addEventListener(type, (event) => event.stopPropagation());
     }
@@ -122,9 +184,10 @@ export function createMarkEditor(reanchor: () => void) {
       if (records.some(({ type }) => type !== "attributes")) layoutChanged = true;
       return measure();
     });
-    return { host, root, editor, layout, buttons: new Map<string, HTMLButtonElement>(), dispose() {
+    return { host, root, editor, note, fitNote, layout, buttons: new Map<string, HTMLButtonElement>(), dispose() {
       layoutChanged = false;
       layout.dispose();
+      theme.dispose();
       host.remove();
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("pagehide", flush);
@@ -200,18 +263,15 @@ export function createMarkEditor(reanchor: () => void) {
         if (button.style.top !== top) button.style.top = top;
         if (button.getAttribute("aria-expanded") !== expanded) button.setAttribute("aria-expanded", expanded);
       }
-      const editor = current.editor;
-      editor.hidden = !editorAnchor;
+      current.note.hidden = !editorAnchor;
       if (!opened || !editorAnchor) return;
-      const width = Math.max(1, Math.min(252, viewport.width - 16));
-      editor.style.width = `${width}px`;
-      editor.style.height = "0px";
-      const height = Math.max(1, Math.min(Math.max(40, editor.scrollHeight + 4), 200, viewport.height - 16));
+      const { width, height } = current.fitNote(opened.id, Math.max(1, Math.min(236, viewport.width - 16)),
+        Math.max(1, Math.min(200, viewport.height - 16)));
       const { left, top } = notePosition(editorAnchor, viewport, width, height, passageRects);
-      Object.assign(editor.style, { left: `${left - origin.left}px`, top: `${top - origin.top}px`, height: `${height}px` });
+      Object.assign(current.note.style, { left: `${left - origin.left}px`, top: `${top - origin.top}px` });
       if (opened.focus) {
         opened.focus = false;
-        editor.focus({ preventScroll: true });
+        current.editor.focus({ preventScroll: true });
       }
     };
   }

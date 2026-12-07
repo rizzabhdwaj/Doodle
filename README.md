@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="dod.png" width="600">
+  <img src="dod.png" width="1600">
 </p>
 
 <p align="center">
