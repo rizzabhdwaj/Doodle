@@ -1,4 +1,4 @@
-import { DOODLE_VIEW_KEY, HIGHLIGHT_COLOR_KEY, getDoodleView, getHighlightAppearance, getHighlightColor, getHighlightColors, getPenSettings } from "../shared/settings";
+import { DOODLE_VIEW_KEY, HIGHLIGHT_COLOR_KEY, getDoodleView, getHighlightAppearance, getHighlightColor, getPenSettings } from "../shared/settings";
 import { pageKey, workspaceRequest } from "../shared/storage";
 import type { AnnotationKind, Doodle, PenPoint, PenStyle } from "../shared/types";
 import { renderTextAnnotations, selectedHighlightIds, selectorFromRange } from "./highlighter";
@@ -17,7 +17,7 @@ let tool: Tool = "select";
 let activeDoodle: Doodle | undefined;
 let activePage: string | undefined;
 let viewEnabled = true;
-let palette: Awaited<ReturnType<typeof getHighlightColors>> = [];
+let palette: Awaited<ReturnType<typeof getPenSettings>>["colors"] = [];
 let ink = "";
 let penStyle: PenStyle | undefined;
 let width = 0;
@@ -71,10 +71,10 @@ function isTextTool(value: Tool): value is TextTool {
 async function openToolbar(next: Tool = "select"): Promise<void> {
   if (!toolbar) {
     const token = ++opening;
-    const [colors, color, settings] = await Promise.all([getHighlightColors(), getHighlightColor(), getPenSettings()]);
+    const [color, settings] = await Promise.all([getHighlightColor(), getPenSettings()]);
     await render();
     if (token !== opening || toolbar) return;
-    palette = colors;
+    palette = settings.colors;
     ink = color;
     penStyle = settings.pen;
     width ||= penStyle.strokeWidth;
