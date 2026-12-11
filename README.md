@@ -6,6 +6,7 @@
   <strong>Doodle — the internet is your notebook.</strong><br>
   Read. Think. Scribble. Remember.
 </p>
+[Install Doodle for Firefox (free beta)](https://addons.mozilla.org/en-US/firefox/addon/doodle-highlighter-annotation/)
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
